@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+output/
+*.mp4
+*.avi
+# Model weights are shared via GitHub Release / Drive link, not committed
+models/*.pth
