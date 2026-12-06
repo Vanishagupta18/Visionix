@@ -1,18 +1,18 @@
 import React, { useState } from "react";
-import { heatmapMatrixData as defaultData } from "./mockAnalyticsData";
 
-export default function PeakHoursHeatmap({ data = defaultData }) {
+export default function PeakHoursHeatmap({ data = [] }) {
   const [hoveredCell, setHoveredCell] = useState(null);
 
   const hoursList = Array.from({ length: 24 }, (_, i) => i);
 
   // Determine cell background color from density level
   const getCellColor = (density) => {
-    if (density >= 1.3) return "#b83a24"; // Surge red/rust
-    if (density >= 0.9) return "#236b3e"; // Dark forest green
-    if (density >= 0.5) return "#6eb37b"; // Medium green
-    if (density >= 0.25) return "#c2e0c6"; // Light sage green
-    return "#f4efe6"; // Soft sand/cream
+    if (!density || density === 0) return "#f8fafc"; // Clean empty/standby
+    if (density >= 1.0) return "#b83a24"; // Surge red/rust
+    if (density >= 0.5) return "#236b3e"; // Dark forest green
+    if (density >= 0.15) return "#6eb37b"; // Medium green
+    if (density >= 0.02) return "#c2e0c6"; // Light sage green
+    return "#e2e8f0"; // Micro density
   };
 
   return (
@@ -43,7 +43,7 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
               color: "#0f172a",
               letterSpacing: "-0.01em",
             }}>
-              Peak Hours Calendar Heatmap Grid
+              Hourly Incident &amp; Density Heatmap
             </h2>
             <span style={{
               fontFamily: "var(--vx-sans)",
@@ -60,7 +60,7 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
             fontSize: 12,
             color: "#64748b",
           }}>
-            Visualizing micro-density concentrations to coordinate guard shifts.
+            Visualizing micro-density concentrations and incident patterns across weekdays.
           </p>
         </div>
 
@@ -73,16 +73,17 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
           fontSize: 11,
           color: "#475569",
           fontWeight: 600,
+          flexWrap: "wrap",
         }}>
-          <span>0.1 (Soft Sand)</span>
+          <span>Standby (0.0)</span>
           <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#f4efe6", border: "1px solid #e5dec9" }} />
+            <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#f8fafc", border: "1px solid #cbd5e1" }} />
             <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#c2e0c6" }} />
             <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#6eb37b" }} />
             <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#236b3e" }} />
             <span style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: "#b83a24" }} />
           </div>
-          <span>1.4+ pers/m² (Surge)</span>
+          <span>1.0+ pers/m² (Surge)</span>
         </div>
       </div>
 
@@ -147,7 +148,8 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
                         setHoveredCell({
                           day: dayRow.day,
                           hourLabel: cell.hourLabel,
-                          density: cell.density,
+                          density: cell.density || 0,
+                          incidentCount: cell.incidentCount || 0,
                           x: rect.left + rect.width / 2,
                           y: rect.top,
                         });
@@ -157,9 +159,9 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
                         height: 24,
                         borderRadius: 4,
                         backgroundColor: bg,
+                        border: cell.density > 0 ? "none" : "1px solid #f1f5f9",
                         cursor: "pointer",
                         transition: "transform 0.1s ease, filter 0.1s ease",
-                        boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.03)",
                       }}
                     />
                   );
@@ -178,7 +180,7 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
             transform: "translate(-50%, -100%)",
             backgroundColor: "#0f172a",
             color: "#ffffff",
-            padding: "5px 10px",
+            padding: "6px 12px",
             borderRadius: 6,
             fontSize: 11,
             fontFamily: "var(--vx-sans)",
@@ -188,9 +190,14 @@ export default function PeakHoursHeatmap({ data = defaultData }) {
             whiteSpace: "nowrap",
           }}>
             <div style={{ fontWeight: 700 }}>{hoveredCell.day} {hoveredCell.hourLabel}</div>
-            <div style={{ fontSize: 10, color: "#94a3b8" }}>
+            <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>
               Density: <span style={{ color: "#38bdf8", fontWeight: 700 }}>{hoveredCell.density} pers/m²</span>
             </div>
+            {hoveredCell.incidentCount > 0 && (
+              <div style={{ fontSize: 10, color: "#f87171", fontWeight: 700, marginTop: 1 }}>
+                Alerts: {hoveredCell.incidentCount} incident{hoveredCell.incidentCount !== 1 ? "s" : ""}
+              </div>
+            )}
           </div>
         )}
       </div>

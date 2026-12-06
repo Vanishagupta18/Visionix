@@ -43,29 +43,38 @@ export const incidentDetailData = {
   modelConfidences: [
     {
       id: "yolo",
-      modelName: "YOLOv9 (Subject Detection & Count)",
-      confidence: 96.4,
-      subtext: "142 individual persons detected in target zone",
+      modelName: "YOLOv8n (Person Detection & Count)",
+      confidence: null,
+      subtext: "Standby - scanning zone",
       color: "#2563eb",
-      badge: null
+      badge: null,
     },
     {
       id: "csrnet",
       modelName: "CSRNet (Crowd Density Estimation)",
-      confidence: 94.8,
-      subtext: "1.38 persons/m² (Nominal threshold: 1.0)",
+      confidence: null,
+      subtext: "Standby - activates at 40+ people",
       color: "#dc2626",
-      badge: "TRIGGER",
-      isTrigger: true
+      badge: null,
+      isTrigger: false,
+    },
+    {
+      id: "weapon",
+      modelName: "YOLO (Weapon Detection)",
+      confidence: null,
+      subtext: "Standby - scanning for weapons / dangerous objects",
+      color: "#7c3aed",
+      badge: null,
+      isTrigger: false,
     },
     {
       id: "c3d",
       modelName: "C3D / SlowFast (Temporal Anomaly)",
-      confidence: 91.2,
-      subtext: "Abnormal bidirectional counter-flow & bottleneck stall",
+      confidence: null,
+      subtext: "Standby - scanning for fight / violence patterns",
       color: "#ea580c",
-      badge: null
-    }
+      badge: null,
+    },
   ],
   ensembleVersion: "v4.8 Ensemble",
 

@@ -1,6 +1,7 @@
 import { incidentDetailData as defaultData } from "./alertsData";
 
-const STREAM_URL = "http://localhost:8000/stream/live";
+const AI_SERVICE_URL = import.meta.env.VITE_AI_SERVICE_URL || "http://127.0.0.1:8000";
+const STREAM_URL = `${AI_SERVICE_URL}/stream/live`;
 const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString("en-GB") : "");
 
 // ============================================================

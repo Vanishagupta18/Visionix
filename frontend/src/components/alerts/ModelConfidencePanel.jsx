@@ -1,25 +1,28 @@
 import React, { useState, useEffect } from "react";
 import { Cpu, ShieldCheck } from "lucide-react";
+import cameraService from "../../services/cameraService";
 
-const AI_URL = "http://localhost:8000";
 const POLL_MS = 3000;
 
 export default function ModelConfidencePanel({
   models = [],
   ensembleVersion = "v4.8 Ensemble",
+  aiStatus: propAiStatus,
 }) {
-  // ── Live AI status (YOLO + CSRNet asli data). Camera na ho to mock cards hi dikhte hain. ──
-  const [aiStatus, setAiStatus] = useState(null);
+  // ── Live AI status (YOLO + CSRNet + Weapon asli data). ──
+  const [internalAiStatus, setInternalAiStatus] = useState(null);
 
   useEffect(() => {
+    if (propAiStatus !== undefined) return;
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch(`${AI_URL}/status`);
-        const json = await res.json();
-        if (alive) setAiStatus(json);
-      } catch (e) {
-        if (alive) setAiStatus(null);
+        const json = await cameraService.getMonitoringStatus();
+        if (alive) {
+          setInternalAiStatus(json && json.aiServiceReachable === false ? null : json);
+        }
+      } catch {
+        if (alive) setInternalAiStatus(null);
       }
     };
     load();
@@ -28,8 +31,9 @@ export default function ModelConfidencePanel({
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [propAiStatus]);
 
+  const aiStatus = propAiStatus !== undefined ? propAiStatus : internalAiStatus;
   const r = aiStatus?.latestResult;
   const live = !!aiStatus && r?.cameraStatus === "connected";
   const dets = r?.detections || [];
@@ -39,30 +43,80 @@ export default function ModelConfidencePanel({
   const csrOn = r?.crowdMode === "CSRNET";
   const dens = Number(r?.density?.peoplePerSquareMeter ?? 0).toFixed(2);
 
-  const shownModels = live
-    ? models.map((m) => {
-        if (m.id === "yolo") {
-          return {
-            ...m,
-            modelName: "YOLOv8n (Subject Detection & Count)",
-            confidence: avgConf,
-            subtext: `${dets.length} individual persons detected in target zone`,
-          };
-        }
-        if (m.id === "csrnet") {
-          return {
-            ...m,
-            confidence: null, // CSRNet density map deta hai, confidence % nahi
-            badge: csrOn ? "TRIGGER" : null,
-            isTrigger: csrOn,
-            subtext: csrOn
-              ? `${dens} persons/m² (dense-crowd mode active)`
-              : `Standby - activates at 40+ people (${dens} persons/m²)`,
-          };
-        }
-        return m; // C3D / baaki abhi mock
-      })
-    : models;
+  const objDets = r?.objectDetections || [];
+  const hasWeapon = objDets.length > 0;
+  const weaponConf = hasWeapon
+    ? Math.round(Math.max(...objDets.map((d) => Number(d.confidence) || 0)) * 1000) / 10
+    : null;
+  const weaponClasses = hasWeapon
+    ? [...new Set(objDets.map((d) => d.className || "Weapon"))].join(", ")
+    : "";
+
+  // Ensure base model cards: YOLO Person, CSRNet, YOLO Weapon, C3D
+  const baseModels = [...models];
+  if (!baseModels.some((m) => m.id === "weapon")) {
+    baseModels.splice(2, 0, {
+      id: "weapon",
+      modelName: "YOLO (Weapon Detection)",
+      confidence: null,
+      subtext: "Standby - scanning for weapons / dangerous objects",
+      color: "#7c3aed",
+      badge: null,
+      isTrigger: false,
+    });
+  }
+
+  const shownModels = baseModels.map((m) => {
+    if (m.id === "yolo") {
+      return {
+        ...m,
+        modelName: "YOLOv8n (Person Detection & Count)",
+        confidence: live ? avgConf : null,
+        subtext: live
+          ? `${dets.length} individual persons detected in target zone`
+          : "Camera offline",
+      };
+    }
+    if (m.id === "csrnet") {
+      return {
+        ...m,
+        modelName: "CSRNet (Crowd Density Estimation)",
+        confidence: null, // CSRNet outputs continuous density maps, not classification confidence %
+        badge: live && csrOn ? "TRIGGER" : null,
+        isTrigger: live && csrOn,
+        subtext: live
+          ? csrOn
+            ? `${dens} persons/m² (dense-crowd mode active)`
+            : `Standby - activates at 40+ people (${dens} persons/m²)`
+          : "Standby",
+      };
+    }
+    if (m.id === "weapon") {
+      return {
+        ...m,
+        modelName: "YOLO (Weapon Detection)",
+        confidence: live ? weaponConf : null, // Actual YOLO confidence or null (N/A)
+        badge: live && hasWeapon ? "TRIGGER" : null,
+        isTrigger: live && hasWeapon,
+        subtext: live
+          ? hasWeapon
+            ? `${weaponClasses} detected in target zone (${objDets.length} object${objDets.length > 1 ? "s" : ""})`
+            : "Standby - scanning for weapons / dangerous objects"
+          : "Standby - scanning for weapons / dangerous objects",
+      };
+    }
+    if (m.id === "c3d") {
+      return {
+        ...m,
+        modelName: "C3D / SlowFast (Temporal Anomaly)",
+        confidence: null,
+        badge: null,
+        isTrigger: false,
+        subtext: "Standby - scanning for fight / violence patterns",
+      };
+    }
+    return m;
+  });
 
   return (
     <div style={{

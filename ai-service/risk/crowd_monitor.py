@@ -30,7 +30,13 @@ from main import predict_from_pil, classify  # noqa: E402
 
 from tier_switcher import TierSwitcher  # noqa: E402
 
-CAMERA_URL = "http://172.27.22.217:8080/video"   # or 0 for laptop webcam
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env"))
+except ImportError:
+    pass
+
+CAMERA_URL = os.environ.get("CAMERA_URL", "0")   # IP Webcam URL, or "0" for laptop webcam
 YOLO_CONF = 0.4
 PROCESS_EVERY_N_FRAMES = 3
 
@@ -45,8 +51,9 @@ def main():
 
     switcher = TierSwitcher()
 
+    capture_source = int(CAMERA_URL) if str(CAMERA_URL).isdigit() else CAMERA_URL
     print(f"Connecting to {CAMERA_URL} ...")
-    cap = cv2.VideoCapture(CAMERA_URL)
+    cap = cv2.VideoCapture(capture_source)
     if not cap.isOpened():
         print("ERROR: could not open camera/video source. Check Wi-Fi / URL, same as before.")
         return

@@ -79,6 +79,9 @@ export function SocketProvider({ children }) {
     socket.on("connect_error", handleConnectError);
     socket.on("reading:update", handleReading);
     socket.on("alert:new", handleAlert);
+    socket.on("new-alert", handleAlert);
+    socket.on("alert:update", handleAlert);
+    socket.on("alert-updated", handleAlert);
     socket.on("camera:status", handleCameraStatus);
 
     return () => {
@@ -87,6 +90,9 @@ export function SocketProvider({ children }) {
       socket.off("connect_error", handleConnectError);
       socket.off("reading:update", handleReading);
       socket.off("alert:new", handleAlert);
+      socket.off("new-alert", handleAlert);
+      socket.off("alert:update", handleAlert);
+      socket.off("alert-updated", handleAlert);
       socket.off("camera:status", handleCameraStatus);
 
       socket.disconnect();

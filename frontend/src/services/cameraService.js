@@ -44,6 +44,51 @@ export const cameraService = {
     const { data } = await api.get(`/zones/${zoneId}/history`, { params });
     return data;
   },
+
+  async getRecordings() {
+    const { data } = await api.get('/recordings');
+    return data;
+  },
+
+  async deleteRecording(incidentId) {
+    const encodedId = encodeURIComponent(incidentId);
+    const { data } = await api.delete(`/recordings/${encodedId}`);
+    if (!data || data.success === false) {
+      throw new Error(data?.error || 'Failed to delete recording from storage');
+    }
+    return data;
+  },
+
+  getVideoUrl(relativeOrFilename) {
+    if (!relativeOrFilename) return '';
+    if (relativeOrFilename.startsWith('http://') || relativeOrFilename.startsWith('https://')) {
+      const match = relativeOrFilename.match(/\/recordings\/(?:video\/)?([^/?#]+)$/);
+      if (!match) return relativeOrFilename;
+      return `${API_BASE_URL}/recordings/video/${encodeURIComponent(decodeURIComponent(match[1]))}`;
+    }
+    const stripped = relativeOrFilename.replace(/^\/+/, '').replace(/^recordings\/(?:video\/)?/, '');
+    if (!stripped) return '';
+    return `${API_BASE_URL}/recordings/video/${encodeURIComponent(stripped)}`;
+  },
+
+  getLiveSnapshotUrl() {
+    return `${API_BASE_URL}/snapshot`;
+  },
+
+  getSavedSnapshotUrl(url) {
+    if (!url) return null;
+    if (url.startsWith('data:')) {
+      return url;
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      const match = url.match(/\/snapshots\/([^/?#]+)(?:[?#].*)?$/);
+      if (!match) return url;
+      return `${API_BASE_URL}/snapshots/${encodeURIComponent(decodeURIComponent(match[1]))}`;
+    }
+    const stripped = url.replace(/^\/+/, '').replace(/^snapshots\//, '');
+    if (!stripped) return null;
+    return `${API_BASE_URL}/snapshots/${encodeURIComponent(stripped)}`;
+  },
 };
 
 export { API_BASE_URL };

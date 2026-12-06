@@ -35,6 +35,24 @@ export default function Dashboard() {
   const cameraConnected = usingLive ? result.cameraStatus === "connected" : fallbackData?.cameraStatus === "connected";
   const avgConfidence = usingLive ? averageConfidence(result.detections) : null;
 
+  // Backend-calculated risk object when direct AI WebSocket is not connected or as fallback
+  const backendRiskData = fallbackData?.riskScore != null ? {
+    risk: {
+      score: fallbackData.riskScore,
+      label: fallbackData.riskLabel,
+      breakdown: fallbackData.breakdown || {
+        people_per_sqm: fallbackData.density,
+        density_score: fallbackData.riskScore,
+        weapon_score: fallbackData.weaponDetected ? fallbackData.riskScore : 0,
+        zone_area_sqm: fallbackData.zoneAreaSqm || 60.0,
+      },
+    },
+    weaponDetected: fallbackData.weaponDetected,
+    timestamp: fallbackData.lastUpdated,
+  } : null;
+
+  const activeRiskResult = usingLive ? result : backendRiskData;
+
   return (
     <DashboardLayout activeNav={activeNav} onNavSelect={setActiveNav}>
 
@@ -87,7 +105,7 @@ export default function Dashboard() {
           onStart={() => cameraService.startMonitoring()}
           onStop={() => cameraService.stopMonitoring()}
         />
-        <RiskAssessmentPanel result={result} stale={stale} />
+        <RiskAssessmentPanel result={activeRiskResult} stale={usingLive ? stale : false} />
         <CameraStatusCard result={result} wsConnected={wsConnected} stale={stale} />
       </div>
 

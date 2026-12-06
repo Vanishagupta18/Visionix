@@ -48,3 +48,50 @@ ai-service/risk/log_*.csv
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Generated Visionix data
+ai-service/recordings/
+ai-service/snapshots/
+
+# Ultralytics local settings
+ai-service/Ultralytics/
+
+# Local recordings and screenshots
+recordings/
+screenshots/
+captures/
+
+# Local backups and logs
+*.patch
+*.log
+*.tmp
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

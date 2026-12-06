@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import IncidentItem from "./IncidentItem";
 import { Bell } from "lucide-react";
 
@@ -9,6 +10,8 @@ const SEVERITY_MAP = {
   Crowded: "MEDIUM",
   Safe: "LOW",
 };
+
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
 
 function normalizeAlerts(value) {
   if (Array.isArray(value)) return value;
@@ -42,9 +45,22 @@ function timeAgo(iso) {
 export default function IncidentFeed({ alerts: rawAlerts = [] }) {
   const alerts = normalizeAlerts(rawAlerts);
 
-  const activeCount = alerts.filter(
-    (alert) => alert?.status === "active"
-  ).length;
+  // Periodic tick to keep 5-minute recency filtering and timeAgo timestamps fresh
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const now = Date.now();
+  const liveAlerts = alerts.filter((alert) => {
+    if (alert?.status !== "active") return false;
+    const timestamp = new Date(alert?.updatedAt || alert?.createdAt).getTime();
+    if (!Number.isFinite(timestamp)) return false;
+    return now - timestamp <= FIVE_MINUTES_MS;
+  });
+
+  const activeCount = liveAlerts.length;
 
   return (
     <div
@@ -121,7 +137,7 @@ export default function IncidentFeed({ alerts: rawAlerts = [] }) {
           gap: 10,
         }}
       >
-        {alerts.length === 0 && (
+        {liveAlerts.length === 0 && (
           <p
             style={{
               fontFamily: "var(--vx-mono)",
@@ -131,16 +147,16 @@ export default function IncidentFeed({ alerts: rawAlerts = [] }) {
               padding: "24px 0",
             }}
           >
-            No incidents recorded yet.
+            No live alerts at the moment.
           </p>
         )}
 
-        {alerts.map((alert, index) => (
+        {liveAlerts.map((alert, index) => (
           <IncidentItem
             key={alert?._id ?? `alert-${index}`}
             level={SEVERITY_MAP[alert?.severity] || "MEDIUM"}
             location={alert?.zone?.name || "Unknown zone"}
-            time={timeAgo(alert?.createdAt)}
+            time={timeAgo(alert?.updatedAt || alert?.createdAt)}
             title={
               alert?.severity
                 ? `${alert.severity} crowd level`

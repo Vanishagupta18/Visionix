@@ -1,4 +1,4 @@
-﻿import os
+import os
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "timeout;5000000"
 os.environ["OPENCV_LOG_LEVEL"] = "ERROR"
 os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "-8"
@@ -12,21 +12,24 @@ from ultralytics import YOLO
 from pymongo import MongoClient
 from dotenv import load_dotenv
 
-# .env se MongoDB connection load karo
-load_dotenv()
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# .env se CAMERA_URL (ai-service/.env) aur MongoDB connection (weapon-detection/.env) load karo
+load_dotenv(BASE_DIR.parent / ".env")
+load_dotenv(BASE_DIR / ".env")
 mongo_uri = os.getenv("MONGO_URI")
 
 client = MongoClient(mongo_uri, serverSelectionTimeoutMS=30000)
 db = client["weapon_detection"]
 collection = db["detections"]
-from pathlib import Path
-
-BASE_DIR = Path(__file__).resolve().parent
 model = YOLO(str(BASE_DIR / "models" / "best.pt"))
 
 print("Classes:", model.names)
 
-URL = "http://172.27.22.217:8080/video"
+_raw_url = os.getenv("CAMERA_URL", "0")
+URL = int(_raw_url) if str(_raw_url).isdigit() else _raw_url
 def open_cam():
     c = cv2.VideoCapture(URL)
     c.set(cv2.CAP_PROP_BUFFERSIZE, 1)

@@ -1,8 +1,4 @@
 from roboflow import Roboflow
-
-=======
-﻿from roboflow import Roboflow
->>>>>>> origin/main
 from ultralytics import YOLO
 from dotenv import load_dotenv
 import os

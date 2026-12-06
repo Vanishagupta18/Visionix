@@ -18,17 +18,25 @@ def try_load(weights_path: str) -> bool:
     Safe to call with a missing path - detection just stays disabled."""
     global _model, _available
 
-    if not weights_path or not os.path.exists(weights_path):
+    resolved_path = weights_path
+    if resolved_path and not os.path.isabs(resolved_path) and not os.path.exists(resolved_path):
+        # Resolve relative to ai-service directory
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        alt_path = os.path.normpath(os.path.join(script_dir, resolved_path))
+        if os.path.exists(alt_path):
+            resolved_path = alt_path
+
+    if not resolved_path or not os.path.exists(resolved_path):
         _available = False
         return False
 
     try:
         from ultralytics import YOLO
-        _model = YOLO(weights_path)
-        print("[LOADED MODEL PATH]", os.path.abspath(weights_path))
+        _model = YOLO(resolved_path)
+        print("[LOADED MODEL PATH]", os.path.abspath(resolved_path))
         print("[LOADED MODEL CLASSES]", _model.names)
         _available = True
-        print(f"[Visionix AI] Weapon/object model loaded from {weights_path}")
+        print(f"[Visionix AI] Weapon/object model loaded from {resolved_path}")
     except Exception as e:
         print(f"[Visionix AI] Failed to load weapon/object model: {e}")
         _available = False
@@ -40,12 +48,12 @@ def is_available() -> bool:
     return _available
 
 
-def detect_objects(frame) -> list:
+def detect_objects(frame, conf: float = 0.35) -> list:
     """Returns [{className, confidence, bbox}]. Always [] when no real model is loaded."""
     if not _available or _model is None:
         return []
 
-    results = _model(frame, conf=0.60, verbose=False)
+    results = _model(frame, conf=conf, verbose=False)
     detections = []
     for box in results[0].boxes:
         cls_id = int(box.cls[0])

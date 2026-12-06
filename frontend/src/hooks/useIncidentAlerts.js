@@ -46,9 +46,11 @@ export default function useIncidentAlerts() {
     }
 
     fetchAlerts();
+    const interval = setInterval(fetchAlerts, 10000);
 
     return () => {
       cancelled = true;
+      clearInterval(interval);
     };
   }, []);
 
@@ -58,11 +60,15 @@ export default function useIncidentAlerts() {
     setAlerts((previousAlerts) => {
       const currentAlerts = normalizeAlerts(previousAlerts);
 
-      const alreadyExists = currentAlerts.some(
+      const existingIndex = currentAlerts.findIndex(
         (alert) => alert?._id === latestAlert._id
       );
 
-      if (alreadyExists) return currentAlerts;
+      if (existingIndex !== -1) {
+        const nextAlerts = [...currentAlerts];
+        nextAlerts[existingIndex] = { ...nextAlerts[existingIndex], ...latestAlert };
+        return nextAlerts;
+      }
 
       return [latestAlert, ...currentAlerts];
     });

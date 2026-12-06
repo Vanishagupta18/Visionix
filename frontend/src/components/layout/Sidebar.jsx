@@ -6,7 +6,9 @@ import {
   BarChart2,
   Settings,
   AlertOctagon,
+  LogOut,
 } from "lucide-react";
+import useAuth from "../../hooks/useAuth";
 import OfficerPanel from "../dashboard/OfficerPanel";
 
 const navItems = [
@@ -26,11 +28,12 @@ const navItems = [
     path: "/alerts",
   },
   { name: "Analytics", icon: BarChart2, path: "/analytics" },
-  { name: "System Settings", icon: Settings, path: "/dashboard" },
+  { name: "System Settings", icon: Settings, path: "/settings" },
 ];
 
 export default function Sidebar({ activeNav = "Cameras", onNavSelect }) {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
   const handleNav = (item) => {
     onNavSelect?.(item.name);
@@ -205,6 +208,7 @@ export default function Sidebar({ activeNav = "Cameras", onNavSelect }) {
           style={{
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: 10,
             padding: "8px 10px",
             borderRadius: 10,
@@ -212,44 +216,84 @@ export default function Sidebar({ activeNav = "Cameras", onNavSelect }) {
             border: "1px solid #e9ecef",
           }}
         >
-          <div
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                backgroundColor: "#2d5a52",
+                color: "#fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontFamily: "var(--vx-sans)",
+                fontSize: 11,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {user?.badgeId ? user.badgeId.slice(0, 2) : "OP"}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: "#1e293b",
+                  lineHeight: 1.2,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {user?.badgeId || "Operator"}
+              </span>
+              <span
+                style={{
+                  fontSize: 10,
+                  color: "#64748b",
+                  fontFamily: "var(--vx-mono)",
+                  textTransform: "uppercase",
+                }}
+              >
+                {user ? `${user.role} · Active` : "Station 4 · Shift A"}
+              </span>
+            </div>
+          </div>
+
+          <button
+            onClick={() => {
+              logout();
+              navigate("/login");
+            }}
+            title="Sign out of terminal"
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: "50%",
-              backgroundColor: "#2d5a52",
-              color: "#fff",
+              background: "transparent",
+              border: "1px solid transparent",
+              borderRadius: 6,
+              padding: 4,
+              cursor: "pointer",
+              color: "#64748b",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontFamily: "var(--vx-sans)",
-              fontSize: 11,
-              fontWeight: 700,
+              flexShrink: 0,
+              transition: "all 0.15s",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = "#dc2626";
+              e.currentTarget.style.backgroundColor = "#fee2e2";
+              e.currentTarget.style.borderColor = "#fecaca";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = "#64748b";
+              e.currentTarget.style.backgroundColor = "transparent";
+              e.currentTarget.style.borderColor = "transparent";
             }}
           >
-            EV
-          </div>
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                color: "#1e293b",
-                lineHeight: 1.2,
-              }}
-            >
-              Officer Elena Vance
-            </span>
-            <span
-              style={{
-                fontSize: 10,
-                color: "#64748b",
-                fontFamily: "var(--vx-mono)",
-              }}
-            >
-              Station 4 · Shift A
-            </span>
-          </div>
+            <LogOut size={15} />
+          </button>
         </div>
       </div>
     </aside>

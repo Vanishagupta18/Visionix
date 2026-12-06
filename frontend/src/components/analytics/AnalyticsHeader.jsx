@@ -2,9 +2,10 @@ import React, { useState } from "react";
 import { Calendar, Filter, Download, FileText, ChevronDown } from "lucide-react";
 
 export default function AnalyticsHeader({
-  dateRange = "Past 7 Days (Oct 18 - Oct 25, 2024)",
+  dateRange = "Past 7 Days",
   onDateRangeChange,
   zone = "All Venue Zones",
+  zones = [],
   onZoneChange,
   onExportCsv,
   onExportPdf,
@@ -13,21 +14,14 @@ export default function AnalyticsHeader({
   const [zoneDropdownOpen, setZoneDropdownOpen] = useState(false);
 
   const dateOptions = [
-    "Today (Oct 25, 2024)",
-    "Past 24 Hours",
-    "Past 7 Days (Oct 18 - Oct 25, 2024)",
-    "Past 30 Days",
-    "Custom Date Range...",
+    { label: "Past 7 Days", value: "7d" },
+    { label: "Past 30 Days", value: "30d" },
+    { label: "All Recorded Data", value: "all" },
+    { label: "Past 24 Hours", value: "24h" },
+    { label: "Today", value: "today" },
   ];
 
-  const zoneOptions = [
-    "All Venue Zones",
-    "Gate 3 / Main Concourse",
-    "Platform 1",
-    "North Turnstile Bank",
-    "West Escalator & Mezzanine",
-    "Baggage Check Area",
-  ];
+  const zoneOptions = ["All Venue Zones", ...zones.map((z) => (typeof z === "string" ? z : z.name))];
 
   return (
     <div style={{
@@ -106,18 +100,18 @@ export default function AnalyticsHeader({
               top: "110%",
               right: 0,
               zIndex: 50,
-              minWidth: 240,
+              minWidth: 200,
               backgroundColor: "#ffffff",
               border: "1px solid #e2e8f0",
               borderRadius: 8,
               boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05)",
               padding: "4px 0",
             }}>
-              {dateOptions.map((option) => (
+              {dateOptions.map((opt) => (
                 <button
-                  key={option}
+                  key={opt.value}
                   onClick={() => {
-                    onDateRangeChange?.(option);
+                    onDateRangeChange?.(opt);
                     setDateDropdownOpen(false);
                   }}
                   style={{
@@ -125,16 +119,16 @@ export default function AnalyticsHeader({
                     textAlign: "left",
                     padding: "8px 14px",
                     border: "none",
-                    backgroundColor: option === dateRange ? "#f1f5f9" : "transparent",
-                    color: option === dateRange ? "#0f172a" : "#475569",
+                    backgroundColor: opt.label === dateRange ? "#f1f5f9" : "transparent",
+                    color: opt.label === dateRange ? "#0f172a" : "#475569",
                     fontFamily: "var(--vx-sans)",
                     fontSize: 12,
-                    fontWeight: option === dateRange ? 700 : 500,
+                    fontWeight: opt.label === dateRange ? 700 : 500,
                     cursor: "pointer",
                     display: "block",
                   }}
                 >
-                  {option}
+                  {opt.label}
                 </button>
               ))}
             </div>
@@ -182,12 +176,14 @@ export default function AnalyticsHeader({
               borderRadius: 8,
               boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05)",
               padding: "4px 0",
+              maxHeight: 240,
+              overflowY: "auto",
             }}>
-              {zoneOptions.map((option) => (
+              {zoneOptions.map((opt) => (
                 <button
-                  key={option}
+                  key={opt}
                   onClick={() => {
-                    onZoneChange?.(option);
+                    onZoneChange?.(opt);
                     setZoneDropdownOpen(false);
                   }}
                   style={{
@@ -195,16 +191,16 @@ export default function AnalyticsHeader({
                     textAlign: "left",
                     padding: "8px 14px",
                     border: "none",
-                    backgroundColor: option === zone ? "#f1f5f9" : "transparent",
-                    color: option === zone ? "#0f172a" : "#475569",
+                    backgroundColor: opt === zone ? "#f1f5f9" : "transparent",
+                    color: opt === zone ? "#0f172a" : "#475569",
                     fontFamily: "var(--vx-sans)",
                     fontSize: 12,
-                    fontWeight: option === zone ? 700 : 500,
+                    fontWeight: opt === zone ? 700 : 500,
                     cursor: "pointer",
                     display: "block",
                   }}
                 >
-                  {option}
+                  {opt}
                 </button>
               ))}
             </div>
@@ -214,6 +210,7 @@ export default function AnalyticsHeader({
         {/* CSV Export Button */}
         <button
           onClick={onExportCsv}
+          title="Export current filtered data to CSV"
           style={{
             display: "flex",
             alignItems: "center",
@@ -238,6 +235,7 @@ export default function AnalyticsHeader({
         {/* PDF Export Button */}
         <button
           onClick={onExportPdf}
+          title="Print or save analytics report as PDF"
           style={{
             display: "flex",
             alignItems: "center",

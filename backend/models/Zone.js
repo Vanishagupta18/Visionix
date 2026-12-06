@@ -11,6 +11,7 @@ const zoneSchema = new mongoose.Schema(
     latitude: { type: Number },                        // optional, for future map view
     longitude: { type: Number },
     isActive: { type: Boolean, default: true },
+    zoneAreaSqm: { type: Number, default: 60.0 },     // Real-world area in m² for density calculation
 
     // --- Live status snapshot, written on every ingested reading. Lets the
     // dashboard show "what's happening right now" with one findById()
@@ -20,8 +21,10 @@ const zoneSchema = new mongoose.Schema(
     countSource: { type: String, enum: ['YOLO', 'CSRNet'], default: 'YOLO' },
     crowdMode: { type: String, enum: ['YOLO', 'CSRNET'], default: 'YOLO' },
     density: { type: Number },            // people per square metre
-    riskScore: { type: Number },          // 0-100
-    riskLabel: { type: String, enum: ['Safe', 'Warning', 'High Risk', 'Critical'] },
+    riskScore: { type: Number },          // 0-100 unified risk score
+    riskLabel: { type: String, enum: ['Safe', 'Warning', 'High Risk', 'Critical'], default: 'Safe' },
+    weaponDetected: { type: Boolean, default: false },
+    signals: { type: mongoose.Schema.Types.Mixed, default: {} },
     cameraStatus: { type: String, enum: ['connected', 'disconnected', 'stopped'], default: 'stopped' },
     lastUpdated: { type: Date },
   },

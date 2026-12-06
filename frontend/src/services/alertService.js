@@ -17,6 +17,10 @@ export const alertService = {
     const { data } = await api.patch(`/alerts/${id}/dismiss`);
     return data;
   },
+  async notifyDispatch(id) {
+    const { data } = await api.post(`/alerts/${id}/dispatch`);
+    return data;
+  },
 };
 
 export default alertService;

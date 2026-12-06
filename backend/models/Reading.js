@@ -16,6 +16,8 @@ const readingSchema = new mongoose.Schema(
     density: { type: Number },
     riskScore: { type: Number },
     riskLabel: { type: String, enum: ['Safe', 'Warning', 'High Risk', 'Critical'] },
+    weaponDetected: { type: Boolean, default: false },
+    signals: { type: mongoose.Schema.Types.Mixed, default: {} },
     cameraStatus: { type: String, enum: ['connected', 'disconnected', 'stopped'] },
     inferenceMs: { type: Number },
     timestamp: { type: Date, default: Date.now },

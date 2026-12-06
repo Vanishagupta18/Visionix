@@ -62,8 +62,14 @@ from risk_engine import compute_risk  # noqa: E402
 # ---------------------------------------------------------------------------
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Your phone's IP Webcam URL - CHANGE THIS to whatever the app shows you.
-CAMERA_URL = "http://192.168.1.105:8080/video"
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(SCRIPT_DIR, "..", ".env"))
+except ImportError:
+    pass
+
+# Your phone's IP Webcam URL - configured in ai-service/.env (CAMERA_URL), or "0" for laptop webcam.
+CAMERA_URL = os.environ.get("CAMERA_URL", "0")
 
 YOLO_CONF = 0.4
 PROCESS_EVERY_N_FRAMES = 3   # raise to 5 or 6 if live feed feels laggy

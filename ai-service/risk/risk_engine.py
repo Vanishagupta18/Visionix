@@ -103,17 +103,22 @@ def compute_risk(count: int, zone_area_sqm: float = ZONE_AREA_SQM, motion_ratio:
     m = motion_score(motion_ratio)
     w = weapon_score(weapon_detected, weapon_confidence)
 
-    risk = WEIGHT_DENSITY * d + WEIGHT_MOTION * m + WEIGHT_WEAPON * w
-    risk = round(min(100.0, max(0.0, risk)), 1)
-
-    if risk <= 30:
-        label = "Safe"
-    elif risk <= 60:
-        label = "Warning"
-    elif risk <= 80:
-        label = "High Risk"
-    else:
+    if weapon_detected:
+        conf = weapon_confidence if weapon_confidence > 0 else 0.85
+        risk = round(min(100.0, max(90.0, 90.0 + conf * 10.0)), 1)
         label = "Critical"
+    else:
+        risk = WEIGHT_DENSITY * d + WEIGHT_MOTION * m
+        risk = round(min(100.0, max(0.0, risk)), 1)
+
+        if risk <= 30:
+            label = "Safe"
+        elif risk <= 60:
+            label = "Warning"
+        elif risk <= 80:
+            label = "High Risk"
+        else:
+            label = "Critical"
 
     breakdown = {
         "density_score": round(d, 1),

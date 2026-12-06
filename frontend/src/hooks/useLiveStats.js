@@ -24,6 +24,9 @@ function normalizeZone(zone) {
     density: zone?.density ?? null,
     riskScore: zone?.riskScore ?? null,
     riskLabel: zone?.riskLabel ?? null,
+    weaponDetected: zone?.weaponDetected ?? false,
+    signals: zone?.signals ?? {},
+    zoneAreaSqm: zone?.zoneAreaSqm ?? 60.0,
     cameraStatus: zone?.cameraStatus ?? "stopped",
     lastUpdated: zone?.lastUpdated ?? null,
   };

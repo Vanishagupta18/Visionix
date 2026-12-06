@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import DashboardLayout from "../components/layout/DashboardLayout";
 import CameraOverlayControls from "../components/cameras/CameraOverlayControls";
-import EncoderDiagnostics from "../components/cameras/EncoderDiagnostics";
+import IncidentReplay from "../components/cameras/IncidentReplay";
 import VideoZoneTile from "../components/dashboard/VideoZoneTile";
 import { Video, LayoutGrid } from "lucide-react";
 import cameraService from "../services/cameraService";
@@ -44,8 +44,83 @@ const FEEDS = [
 export default function Cameras() {
   const [activeNav, setActiveNav] = useState("Cameras");
   const [activeFeedId, setActiveFeedId] = useState(FEEDS[0].id);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const mainFeedContainerRef = useRef(null);
+  const mediaRef = useRef(null);
 
   const activeFeed = FEEDS.find((f) => f.id === activeFeedId) || FEEDS[0];
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
+    };
+  }, []);
+
+  const handleTogglePlay = () => {
+    if (isLocked) return;
+    setIsPlaying((prev) => !prev);
+  };
+
+  const handleToggleLock = () => {
+    setIsLocked((prev) => !prev);
+  };
+
+  const handleSnapshot = () => {
+    if (isLocked) return;
+    const el = mediaRef.current;
+    if (!el) return;
+
+    try {
+      const canvas = document.createElement("canvas");
+      const width = el.videoWidth || el.naturalWidth || el.clientWidth || 1280;
+      const height = el.videoHeight || el.naturalHeight || el.clientHeight || 720;
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(el, 0, 0, width, height);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
+      const link = document.createElement("a");
+      const zoneSlug = (activeFeed.zoneName || "camera").replace(/[^a-zA-Z0-9_-]/g, "_");
+      link.download = `${zoneSlug}_snapshot_${Date.now()}.jpg`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      console.error("Failed to capture screenshot:", err);
+    }
+  };
+
+  const handleFullscreen = () => {
+    if (isLocked) return;
+    const container = mainFeedContainerRef.current;
+    if (!container) return;
+
+    if (!document.fullscreenElement) {
+      if (container.requestFullscreen) {
+        container.requestFullscreen().catch(() => {});
+      } else if (container.webkitRequestFullscreen) {
+        container.webkitRequestFullscreen();
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+  };
 
   return (
     <DashboardLayout activeNav={activeNav} onNavSelect={setActiveNav}>
@@ -54,11 +129,16 @@ export default function Cameras() {
         {/* ── LEFT COLUMN: Main Feed, Overlay Controls & Encoder Diagnostics ── */}
         <div className="lg:col-span-8 flex flex-col gap-3.5">
 
-          <div className="bg-white rounded-2xl border border-[#e2dcd4] p-3 shadow-xs flex flex-col gap-2.5">
+          <div
+            ref={mainFeedContainerRef}
+            className={`bg-white rounded-2xl border border-[#e2dcd4] p-3 shadow-xs flex flex-col gap-2.5 ${
+              isFullscreen ? "fixed inset-0 z-50 rounded-none border-none p-4 bg-slate-950 justify-between overflow-auto" : ""
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2">
-                <Video size={18} className="text-slate-800" />
-                <h2 className="font-bold text-slate-800 text-base tracking-tight font-sans">
+                <Video size={18} className={isFullscreen ? "text-slate-200" : "text-slate-800"} />
+                <h2 className={`font-bold text-base tracking-tight font-sans ${isFullscreen ? "text-white" : "text-slate-800"}`}>
                   {activeFeed.zoneName}
                 </h2>
               </div>
@@ -72,18 +152,31 @@ export default function Cameras() {
               </div>
             </div>
 
-            {/* Real video/MJPEG feed - no VideoPlayer/<img>-only component here */}
+            {/* Real video/MJPEG feed */}
             <VideoZoneTile
               zoneName={activeFeed.zoneName}
               videoSrc={activeFeed.src}
               isMjpeg={activeFeed.isMjpeg}
               live={activeFeed.live}
+              isPlaying={isPlaying}
+              onTogglePlay={handleTogglePlay}
+              isLocked={isLocked}
+              mediaRef={mediaRef}
+              showInternalControls={false}
             />
 
-            <CameraOverlayControls />
+            <CameraOverlayControls
+              isPlaying={isPlaying}
+              onTogglePlay={handleTogglePlay}
+              isLocked={isLocked}
+              onToggleLock={handleToggleLock}
+              onSnapshot={handleSnapshot}
+              onFullscreen={handleFullscreen}
+              isFullscreen={isFullscreen}
+            />
           </div>
 
-          <EncoderDiagnostics />
+          <IncidentReplay />
 
         </div>
 
@@ -111,7 +204,7 @@ export default function Cameras() {
                 isMjpeg={feed.isMjpeg}
                 live={feed.live}
                 active={feed.id === activeFeedId}
-                onSelect={() => setActiveFeedId(feed.id)}
+                onSelect={() => !isLocked && setActiveFeedId(feed.id)}
               />
             ))}
           </div>

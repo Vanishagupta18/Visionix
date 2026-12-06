@@ -20,24 +20,28 @@ dropped instead of queued (this is what removes the lag).
 """
 
 import asyncio
+import hmac
 import os
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 
 import cv2
 import httpx
 import torch
 import torchvision.transforms.functional as tvF
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from PIL import Image
 from ultralytics import YOLO
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(SCRIPT_DIR)
+if "YOLO_CONFIG_DIR" not in os.environ:
+    os.environ["YOLO_CONFIG_DIR"] = os.path.join(SCRIPT_DIR, "Ultralytics")
 
 # Optional: if python-dotenv is installed, ai-service/.env is loaded
 # automatically (pip install python-dotenv). Not required.
@@ -51,6 +55,7 @@ from model import CSRNet  # noqa: E402
 from risk.tier_switcher import TierSwitcher  # noqa: E402
 from risk.risk_engine import compute_risk  # noqa: E402
 import weapon_detector  # noqa: E402
+from recording_manager import IncidentRecordingManager  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # CONFIG (environment variables, safe local defaults)
@@ -68,9 +73,13 @@ YOLO_CONF = float(os.environ.get("YOLO_CONF", "0.4"))
 CSRNET_WEIGHTS = os.environ.get(
     "CSRNET_WEIGHTS", os.path.join(SCRIPT_DIR, "weights", "PartAmodel_best.pth.tar")
 )
-WEAPON_WEIGHTS = os.environ.get(
+raw_weapon_weights = os.environ.get(
     "WEAPON_WEIGHTS", os.path.join(SCRIPT_DIR, "weapon-detection", "models", "best.pt")
 )
+if not os.path.isabs(raw_weapon_weights):
+    WEAPON_WEIGHTS = os.path.normpath(os.path.join(SCRIPT_DIR, raw_weapon_weights))
+else:
+    WEAPON_WEIGHTS = os.path.normpath(raw_weapon_weights)
 
 PROCESS_EVERY_N_SEC = float(os.environ.get("PROCESS_EVERY_N_SEC", "0.3"))
 JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "70"))
@@ -86,7 +95,10 @@ RISK_TO_STATUS = {"Safe": "Safe", "Warning": "Crowded", "High Risk": "Dangerous"
 # ---------------------------------------------------------------------------
 print("[Visionix AI] Loading YOLO...")
 yolo_model = YOLO(YOLO_WEIGHTS)
-PERSON_CLASS_ID = [k for k, v in yolo_model.names.items() if v == "person"][0]
+print(f"[Visionix AI] Loaded YOLO classes: {yolo_model.names}")
+person_classes = [k for k, v in yolo_model.names.items() if str(v).lower() == "person"]
+PERSON_CLASS_ID = int(person_classes[0]) if person_classes else 0
+print(f"[Visionix AI] PERSON_CLASS_ID resolved: {PERSON_CLASS_ID} ({yolo_model.names.get(PERSON_CLASS_ID, 'unknown')})")
 
 csrnet_model = None
 CSRNET_AVAILABLE = False
@@ -119,10 +131,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+RECORDINGS_DIR = os.path.join(SCRIPT_DIR, "recordings")
+os.makedirs(RECORDINGS_DIR, exist_ok=True)
+SNAPSHOTS_DIR = os.path.join(SCRIPT_DIR, "snapshots")
+os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+SNAPSHOT_COOLDOWN_SEC = float(os.environ.get("SNAPSHOT_COOLDOWN_SEC", "8.0"))
+recording_manager = IncidentRecordingManager(
+    output_dir=RECORDINGS_DIR,
+    pre_buffer_seconds=float(os.environ.get("PRE_BUFFER_SECONDS", "20.0")),
+    post_record_seconds=float(os.environ.get("POST_RECORD_SECONDS", "20.0")),
+    cooldown_seconds=float(os.environ.get("RECORDING_COOLDOWN_SECONDS", "10.0")),
+)
+
 state_lock = threading.Lock()
 _latest_frame = None
 _latest_annotated_jpeg = None
 _latest_raw_jpeg = None
+_last_weapon_snapshot_time = 0.0
+_active_weapon_snapshot_url = None
 _camera_connected = False
 _monitoring_active = False
 _main_loop = None  # the server's asyncio loop, set on startup (used to broadcast from threads)
@@ -182,6 +208,8 @@ def _capture_loop(source):
             _latest_frame = frame
             _camera_connected = True
 
+        recording_manager.push_raw_frame(frame)
+
     cap.release()
     with state_lock:
         _camera_connected = False
@@ -207,6 +235,7 @@ def _run_csrnet(frame_bgr):
 
 def _inference_loop():
     global _latest_annotated_jpeg, _latest_raw_jpeg, _latest_result
+    global _last_weapon_snapshot_time, _active_weapon_snapshot_url
 
     while not _stop_event.is_set():
         loop_start = time.time()
@@ -235,7 +264,7 @@ def _inference_loop():
             continue
 
         t0 = time.time()
-        results = yolo_model(frame, conf=YOLO_CONF, classes=[0], verbose=False)
+        results = yolo_model(frame, conf=YOLO_CONF, classes=[PERSON_CLASS_ID], verbose=False)
         yolo_ms = (time.time() - t0) * 1000
         r = results[0]
 
@@ -266,16 +295,35 @@ def _inference_loop():
                 final_count, count_source = max(csrnet_count, yolo_count), "CSRNet"
 
         crowd_mode = _switcher.mode if CSRNET_AVAILABLE else "YOLO"
+        # print(f"[YOLO DEBUG] Raw detections: {len(r.boxes)}, Final person count: {final_count}")
 
         t2 = time.time()
         object_detections = weapon_detector.detect_objects(frame)
-        if object_detections:
-            print("[WEAPON DETECTIONS]", object_detections)
+        # if object_detections:
+        #     print("[WEAPON DETECTIONS]", object_detections)
         obj_ms = (time.time() - t2) * 1000 if weapon_detector.is_available() else None
 
-        risk_score, risk_label, breakdown = compute_risk(final_count, zone_area_sqm=ZONE_AREA_SQM)
+        has_weapon = bool(object_detections)
+        if has_weapon:
+            recording_manager.trigger_incident("weapon", camera_id=ZONE_NAME, details=object_detections)
+
+        # Future Fight Detection Integration Point:
+        # When fight detection model is integrated, trigger it here:
+        # if fight_detected:
+        #     recording_manager.trigger_fight(camera_id=ZONE_NAME, confidence=fight_confidence, details=fight_details)
+
+        max_weapon_conf = max([d.get("confidence", 0.85) for d in object_detections], default=0.85) if has_weapon else 0.0
+        risk_score, risk_label, breakdown = compute_risk(
+            final_count,
+            zone_area_sqm=ZONE_AREA_SQM,
+            weapon_detected=has_weapon,
+            weapon_confidence=max_weapon_conf,
+        )
         
         annotated = r.plot()
+        # print("[FRAME SHAPE]", frame.shape)
+        # print("[ANNOTATED SHAPE]", annotated.shape)
+        # print("[WEAPON BOXES]", object_detections)
 
         # Draw weapon detections on the same live frame
         for obj in object_detections:
@@ -330,7 +378,20 @@ def _inference_loop():
             ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
         )
 
-
+        weapon_snapshot_url = None
+        if has_weapon and ok:
+            now_ts = time.time()
+            if (now_ts - _last_weapon_snapshot_time >= SNAPSHOT_COOLDOWN_SEC) or not _active_weapon_snapshot_url:
+                snap_name = f"weapon_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.jpg"
+                snap_path = os.path.join(SNAPSHOTS_DIR, snap_name)
+                try:
+                    with open(snap_path, "wb") as f:
+                        f.write(jpeg.tobytes())
+                    _active_weapon_snapshot_url = f"/snapshots/{snap_name}"
+                    _last_weapon_snapshot_time = now_ts
+                except Exception as snap_err:
+                    print(f"[Visionix AI] Failed to save weapon snapshot: {snap_err}")
+            weapon_snapshot_url = _active_weapon_snapshot_url
 
         result = {
             "cameraId": ZONE_NAME,
@@ -341,6 +402,7 @@ def _inference_loop():
             "crowdMode": crowd_mode,
             "detections": detections,
             "objectDetections": object_detections,
+            "snapshotUrl": weapon_snapshot_url,
             "density": {"peoplePerSquareMeter": round(final_count / ZONE_AREA_SQM, 3),
                         "zoneAreaSqm": ZONE_AREA_SQM},
             "risk": {"score": risk_score, "label": risk_label, "breakdown": breakdown},
@@ -391,6 +453,14 @@ async def _push_to_backend_loop():
             continue
 
         risk_label = result["risk"]["label"]
+        object_detections = result.get("objectDetections", [])
+        has_weapon = bool(object_detections)
+        max_weapon_conf = (
+            max((d.get("confidence", 0.85) for d in object_detections), default=0.85)
+            if has_weapon
+            else 0.0
+        )
+
         payload = {
             "zoneName": result["cameraId"],
             "count": result["personCount"],
@@ -403,6 +473,16 @@ async def _push_to_backend_loop():
             "cameraStatus": result["cameraStatus"],
             "inferenceMs": result["inference"]["totalInferenceMs"],
             "timestamp": result["timestamp"],
+            "weaponDetected": has_weapon,
+            "snapshotUrl": result.get("snapshotUrl"),
+            "objectDetections": object_detections,
+            "signals": {
+                "weapon": {
+                    "detected": has_weapon,
+                    "confidence": max_weapon_conf,
+                    "detections": object_detections,
+                }
+            },
         }
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
@@ -415,6 +495,46 @@ async def _push_to_backend_loop():
 
 
 # ---------------------------------------------------------------------------
+# Security Helpers (Service Auth & Safe Path Resolution)
+# ---------------------------------------------------------------------------
+def verify_service_auth(request: Request):
+    """Validates internal service shared secret on sensitive AI endpoints."""
+    if not INGEST_API_KEY:
+        raise HTTPException(status_code=503, detail="Service authentication key is not configured")
+
+    provided = request.headers.get("x-ingest-key") or ""
+    if not provided:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
+
+    if not provided or not hmac.compare_digest(provided, INGEST_API_KEY):
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing service credentials")
+
+
+def _resolve_safe_path(base_dir: str, filename: str) -> str:
+    """Safely resolves filename strictly inside base_dir, rejecting path traversal."""
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    safe_name = os.path.basename(filename)
+    if safe_name != filename or safe_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    base_real = os.path.realpath(base_dir)
+    target_real = os.path.realpath(os.path.join(base_real, safe_name))
+    try:
+        inside = os.path.commonpath([base_real, target_real]) == base_real and target_real != base_real
+    except ValueError:
+        inside = False
+
+    if not inside:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    if not os.path.isfile(target_real):
+        raise HTTPException(status_code=404, detail="File not found")
+    return target_real
+
+
+# ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
 @app.get("/")
@@ -423,19 +543,20 @@ def health():
     return {"status": "ok", "service": "Visionix Live AI Service"}
 
 
-@app.get("/status")
+@app.get("/status", dependencies=[Depends(verify_service_auth)])
 def status():
     with state_lock:
         return {
             "monitoringActive": _monitoring_active,
             "cameraConnected": _camera_connected,
+            "cameraUrl": CAMERA_SOURCE,
             "csrnetAvailable": CSRNET_AVAILABLE,
             "objectDetectionAvailable": weapon_detector.is_available(),
             "latestResult": _latest_result,
         }
 
 
-@app.post("/monitoring/start")
+@app.post("/monitoring/start", dependencies=[Depends(verify_service_auth)])
 def start_monitoring():
     global _capture_thread, _inference_thread, _monitoring_active
     if _monitoring_active:
@@ -447,6 +568,7 @@ def start_monitoring():
             t.join(timeout=3)
 
     _stop_event.clear()
+    recording_manager.start()
     _capture_thread = threading.Thread(target=_capture_loop, args=(CAMERA_SOURCE,), daemon=True)
     _inference_thread = threading.Thread(target=_inference_loop, daemon=True)
     _capture_thread.start()
@@ -455,11 +577,12 @@ def start_monitoring():
     return {"status": "started"}
 
 
-@app.post("/monitoring/stop")
+@app.post("/monitoring/stop", dependencies=[Depends(verify_service_auth)])
 def stop_monitoring():
     global _monitoring_active, _latest_frame, _camera_connected, _latest_result
     _stop_event.set()
     _monitoring_active = False
+    recording_manager.stop()
     with state_lock:
         _latest_frame = None
         _camera_connected = False
@@ -494,6 +617,27 @@ def stream_raw():
     return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
+@app.get("/snapshot", dependencies=[Depends(verify_service_auth)])
+@app.get("/api/snapshot", dependencies=[Depends(verify_service_auth)])
+def get_snapshot(raw: bool = False):
+    """Returns the single latest JPEG frame directly from memory for incident snapshots."""
+    with state_lock:
+        frame = _latest_raw_jpeg if raw else _latest_annotated_jpeg
+        if frame is None and _latest_raw_jpeg is not None:
+            frame = _latest_raw_jpeg
+    if frame is None:
+        return Response(status_code=503, content=b"Camera frame not ready")
+    return Response(content=frame, media_type="image/jpeg")
+
+
+@app.get("/snapshots/{filename}", dependencies=[Depends(verify_service_auth)])
+@app.get("/api/snapshots/{filename}", dependencies=[Depends(verify_service_auth)])
+def get_saved_snapshot(filename: str):
+    """Serves a saved incident snapshot JPEG from disk."""
+    file_path = _resolve_safe_path(SNAPSHOTS_DIR, filename)
+    return FileResponse(file_path, media_type="image/jpeg")
+
+
 
 @app.websocket("/ws/live")
 async def ws_live(websocket: WebSocket):
@@ -520,3 +664,46 @@ async def on_startup():
 @app.on_event("shutdown")
 def on_shutdown():
     _stop_event.set()
+    recording_manager.stop()
+
+
+# ---------------------------------------------------------------------------
+# Incident Recording & Replay Routes
+# ---------------------------------------------------------------------------
+@app.get("/recordings", dependencies=[Depends(verify_service_auth)])
+@app.get("/api/recordings", dependencies=[Depends(verify_service_auth)])
+def get_incident_recordings():
+    """Returns all completed incident recordings along with recorder status."""
+    return {
+        "recordings": recording_manager.get_recordings(),
+        "status": recording_manager.get_status(),
+    }
+
+
+@app.get("/recordings/{filename}", dependencies=[Depends(verify_service_auth)])
+@app.get("/api/recordings/video/{filename}", dependencies=[Depends(verify_service_auth)])
+def stream_incident_video(filename: str):
+    """Serves recorded video files with HTTP Range support for seeking."""
+    file_path = _resolve_safe_path(RECORDINGS_DIR, filename)
+    return FileResponse(file_path, media_type="video/mp4", filename=os.path.basename(file_path))
+
+
+@app.post("/recordings/trigger", dependencies=[Depends(verify_service_auth)])
+@app.post("/api/recordings/trigger", dependencies=[Depends(verify_service_auth)])
+def trigger_incident_recording(threat_type: str = "weapon"):
+    """Manual or simulated trigger endpoint."""
+    triggered = recording_manager.trigger_incident(threat_type, camera_id=ZONE_NAME)
+    return {
+        "triggered": triggered,
+        "status": recording_manager.get_status(),
+    }
+
+
+@app.delete("/recordings/{incident_id}", dependencies=[Depends(verify_service_auth)])
+@app.delete("/api/recordings/{incident_id}", dependencies=[Depends(verify_service_auth)])
+@app.post("/recordings/{incident_id}/delete", dependencies=[Depends(verify_service_auth)])
+@app.post("/api/recordings/{incident_id}/delete", dependencies=[Depends(verify_service_auth)])
+def delete_incident_recording(incident_id: str):
+    """Deletes an incident recording video file and removes it from the manifest."""
+    success = recording_manager.delete_recording(incident_id)
+    return {"success": success, "incidentId": incident_id}

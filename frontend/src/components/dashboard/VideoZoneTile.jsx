@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { Play, Pause, Volume2, VolumeX } from "lucide-react";
+import { useRef, useState, useEffect } from "react";
+import { Play, Pause, Volume2, VolumeX, Lock } from "lucide-react";
 
 const iconBtnStyle = {
   display: "flex", alignItems: "center", justifyContent: "center",
@@ -14,28 +14,103 @@ const iconBtnStyle = {
 // onSelect (optional): makes the tile clickable, for use as a thumbnail
 // that switches a separate "main feed" view - see Cameras.jsx.
 export default function VideoZoneTile({
-  zoneName, videoSrc, isMjpeg = false, live = false, detectedCount,
-  onSelect, active = false,
+  zoneName,
+  videoSrc,
+  isMjpeg = false,
+  live = false,
+  detectedCount,
+  onSelect,
+  active = false,
+  isPlaying,
+  onTogglePlay,
+  isLocked = false,
+  mediaRef,
+  showInternalControls = false,
 }) {
-  const videoRef = useRef(null);
-  const [playing, setPlaying] = useState(true);
+  const localVideoRef = useRef(null);
+  const localImgRef = useRef(null);
+  const [localPlaying, setLocalPlaying] = useState(true);
   const [muted, setMuted] = useState(true);
+  const [frozenFrame, setFrozenFrame] = useState(null);
+
+  const effectivePlaying = isPlaying !== undefined ? isPlaying : localPlaying;
+
+  const setMediaRef = (el) => {
+    if (isMjpeg) {
+      localImgRef.current = el;
+    } else {
+      localVideoRef.current = el;
+    }
+    if (typeof mediaRef === "function") {
+      mediaRef(el);
+    } else if (mediaRef) {
+      mediaRef.current = el;
+    }
+  };
+
+  // Synchronize HTML5 video playback with effectivePlaying
+  useEffect(() => {
+    const v = localVideoRef.current;
+    if (!v || isMjpeg) return;
+    if (effectivePlaying) {
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [effectivePlaying, isMjpeg, videoSrc]);
+
+  // Handle MJPEG stream freeze on pause without stopping backend
+  useEffect(() => {
+    if (!isMjpeg) {
+      setFrozenFrame(null);
+      return;
+    }
+
+    if (effectivePlaying === false) {
+      const img = localImgRef.current;
+      if (img) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth || img.clientWidth || 640;
+          canvas.height = img.naturalHeight || img.clientHeight || 480;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setFrozenFrame(canvas.toDataURL("image/jpeg"));
+        } catch (e) {
+          console.warn("Could not freeze MJPEG frame on pause:", e);
+        }
+      }
+    } else {
+      setFrozenFrame(null);
+    }
+  }, [effectivePlaying, isMjpeg, videoSrc]);
 
   const togglePlay = (e) => {
     e.stopPropagation();
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) v.play(); else v.pause();
+    if (isLocked) return;
+    if (onTogglePlay) {
+      onTogglePlay();
+    } else {
+      const v = localVideoRef.current;
+      if (!v) return;
+      if (v.paused) {
+        v.play().catch(() => {});
+        setLocalPlaying(true);
+      } else {
+        v.pause();
+        setLocalPlaying(false);
+      }
+    }
   };
 
   return (
     <div
-      onClick={onSelect}
+      onClick={isLocked ? undefined : onSelect}
       style={{
         backgroundColor: "#fff", borderRadius: 12,
         border: active ? "2px solid #0f172a" : "1px solid rgba(226,220,212,0.9)",
         boxShadow: "0 1px 4px rgba(0,0,0,0.05)", overflow: "hidden",
-        cursor: onSelect ? "pointer" : "default",
+        cursor: onSelect && !isLocked ? "pointer" : "default",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px" }}>
@@ -52,19 +127,39 @@ export default function VideoZoneTile({
 
       <div style={{ position: "relative", width: "100%", aspectRatio: "16/9", backgroundColor: "#0f172a" }}>
         {isMjpeg ? (
-          <img src={videoSrc} alt={zoneName} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img
+            ref={setMediaRef}
+            src={frozenFrame || videoSrc}
+            crossOrigin="anonymous"
+            alt={zoneName}
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
         ) : (
           <video
-            ref={videoRef}
+            ref={setMediaRef}
             src={videoSrc}
             autoPlay
             loop
             muted={muted}
             playsInline
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
+            onPlay={() => setLocalPlaying(true)}
+            onPause={() => setLocalPlaying(false)}
             style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
+        )}
+
+        {isLocked && (
+          <div style={{
+            position: "absolute", top: 8, right: 8, zIndex: 20,
+            backgroundColor: "rgba(15, 23, 42, 0.85)", color: "#f59e0b",
+            border: "1px solid rgba(245, 158, 11, 0.4)", borderRadius: 6,
+            padding: "3px 8px", fontFamily: "var(--vx-mono)", fontSize: 10,
+            fontWeight: 700, display: "flex", alignItems: "center", gap: 5,
+            boxShadow: "0 2px 6px rgba(0,0,0,0.3)", pointerEvents: "none",
+            backdropFilter: "blur(4px)",
+          }}>
+            <Lock size={11} /> FEED LOCKED
+          </div>
         )}
 
         {typeof detectedCount === "number" && (
@@ -77,10 +172,10 @@ export default function VideoZoneTile({
           </div>
         )}
 
-        {!isMjpeg && (
+        {!isMjpeg && showInternalControls && (
           <div style={{ position: "absolute", bottom: 8, right: 8, display: "flex", gap: 6 }}>
             <button onClick={togglePlay} style={iconBtnStyle}>
-              {playing ? <Pause size={12} /> : <Play size={12} />}
+              {effectivePlaying ? <Pause size={12} /> : <Play size={12} />}
             </button>
             <button onClick={(e) => { e.stopPropagation(); setMuted((m) => !m); }} style={iconBtnStyle}>
               {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}

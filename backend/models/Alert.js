@@ -23,6 +23,7 @@ const alertSchema = new mongoose.Schema(
     countSource: { type: String },        // 'YOLO' or 'CSRNet'
     crowdMode: { type: String },          // 'YOLO' or 'CSRNET'
     weaponDetected: { type: Boolean, default: false },
+    snapshotUrl: { type: String },
     signals: { type: mongoose.Schema.Types.Mixed, default: {} }, // weapon, fight, ... (future models)
   },
   { timestamps: true }

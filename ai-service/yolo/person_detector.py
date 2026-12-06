@@ -3,12 +3,20 @@ Visionix - Live person detection from a phone camera (Phase 1)
 Phone (IP Webcam app) -> Wi-Fi -> OpenCV -> YOLOv8n -> person count -> live window
 """
 
+import os
 import cv2
 import time
 from ultralytics import YOLO
 
-# ---- CONFIG - edit these two lines for your setup ----
-CAMERA_URL = "http://172.27.22.217:8080/video"   # replace with YOUR phone's IP Webcam URL
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env"))
+except ImportError:
+    pass
+
+# ---- CONFIG - loaded from ai-service/.env (CAMERA_URL), or "0" for laptop webcam ----
+_raw_camera_url = os.environ.get("CAMERA_URL", "0")
+CAMERA_URL = int(_raw_camera_url) if str(_raw_camera_url).isdigit() else _raw_camera_url
 CONF_THRESHOLD = 0.4                              # same threshold you tuned in Colab
 
 # Simple placeholder status thresholds - TUNE these using your own test footage,

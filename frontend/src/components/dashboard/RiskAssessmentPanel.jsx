@@ -7,9 +7,13 @@ const RISK_COLOR = { Safe: "#22c55e", Warning: "#f59e0b", "High Risk": "#f97316"
 
 // Mirrors the actual bands in ai-service/risk/risk_engine.py (DENSITY_SAFE=2,
 // DENSITY_WARNING=4, DENSITY_CRITICAL=5 people/m²) - not a separate formula.
-function explainRisk(label, peoplePerSqm) {
+function explainRisk(label, peoplePerSqm, hasWeapon = false) {
+  if (hasWeapon) {
+    return "Critical Alert: Security threat / weapon detected in monitored zone.";
+  }
   if (peoplePerSqm == null) return null;
-  const d = peoplePerSqm.toFixed(2);
+  const num = typeof peoplePerSqm === "number" ? peoplePerSqm : parseFloat(peoplePerSqm);
+  const d = isNaN(num) ? peoplePerSqm : num.toFixed(2);
   switch (label) {
     case "Safe":
       return `${d} people/m² — comfortable density, under the 2/m² threshold.`;
@@ -58,7 +62,11 @@ export default function RiskAssessmentPanel({ result, stale }) {
 
           {breakdown && (
             <p style={{ fontFamily: "var(--vx-sans)", fontSize: 11, color: "#64748b", margin: 0, lineHeight: 1.5 }}>
-              {explainRisk(risk.label, breakdown.people_per_sqm)}
+              {explainRisk(
+                risk.label,
+                breakdown.people_per_sqm,
+                breakdown.weapon_score >= 90 || result.weaponDetected
+              )}
             </p>
           )}
 

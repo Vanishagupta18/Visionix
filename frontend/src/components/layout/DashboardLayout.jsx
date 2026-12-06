@@ -25,7 +25,7 @@ export default function DashboardLayout({ children, activeNav = "Cameras", onNav
         overflowX: "hidden",
         backgroundColor: "#f4f3ee",
       }}>
-        <Topbar />
+        <Topbar activeNav={activeNav} />
 
         {/* Page area */}
         <main style={{

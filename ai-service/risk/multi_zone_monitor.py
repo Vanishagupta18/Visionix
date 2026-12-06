@@ -65,11 +65,25 @@ from visionix_monitor import process_frame, draw_overlay, resize_for_display  # 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(SCRIPT_DIR, "test_videos")
 
-# LIVE: one entry per phone (IP Webcam URL) or 0 for the laptop webcam.
-# area_sqm: measure each physical space - see risk_engine.py notes.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(SCRIPT_DIR, "..", ".env"))
+except ImportError:
+    pass
+
+
+def _parse_source(val):
+    return int(val) if str(val).isdigit() else val
+
+
+# LIVE: Zone 1 reads centralized CAMERA_URL from ai-service/.env; additional zones require distinct sources.
 LIVE_ZONES = [
-    {"name": "Zone 1 - Entrance", "source": "http://192.168.29.128:8080/video", "area_sqm": 40.0},
-    {"name": "Zone 2 - Main Hall", "source": "http://192.168.29.175:8080/video", "area_sqm": 100.0},
+    {"name": "Zone 1 - Entrance", "source": _parse_source(os.environ.get("CAMERA_URL", "0")), "area_sqm": 40.0},
+    *(
+        [{"name": "Zone 2 - Main Hall", "source": _parse_source(os.environ["CAMERA_URL_ZONE_2"]), "area_sqm": 100.0}]
+        if os.environ.get("CAMERA_URL_ZONE_2")
+        else []
+    ),
     # {"name": "Zone 3 - Exit",     "source": 0,                                 "area_sqm": 25.0},
 ]
 

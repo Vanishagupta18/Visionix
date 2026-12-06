@@ -1,42 +1,55 @@
 import React, { useState } from "react";
-import { densityTrendData as defaultData } from "./mockAnalyticsData";
-import AnalyticsSummary from "./AnalyticsSummary";
-import { Clock } from "lucide-react";
+import { Clock, Activity, AlertTriangle } from "lucide-react";
 
-export default function DensityTrendChart({ data = defaultData }) {
+export default function DensityTrendChart({ data = {} }) {
   const [hoveredPoint, setHoveredPoint] = useState(null);
 
-  const points = data.timePoints || [];
-  const threshold = data.safetyThreshold || 1.0;
+  const points = data?.timePoints || [];
+  const threshold = data?.safetyThreshold || 1.0;
+  const summaryStats = data?.summaryStats || {};
 
   // Chart dimensions & bounds
   const svgWidth = 720;
   const svgHeight = 280;
   const paddingLeft = 45;
-  const paddingRight = 30;
+  const paddingRight = 45;
   const paddingTop = 25;
   const paddingBottom = 40;
 
   const chartWidth = svgWidth - paddingLeft - paddingRight;
   const chartHeight = svgHeight - paddingTop - paddingBottom;
 
-  const maxDensity = 1.5;
+  const pointsMax = points.length ? Math.max(...points.map((p) => p.density || 0)) : 0;
+  const maxDensity = Math.max(1.0, Math.ceil(Math.max(pointsMax, threshold) * 10) / 10);
   const minDensity = 0.0;
 
   // Map data to SVG coordinates
-  const getX = (index) => paddingLeft + (index / (points.length - 1)) * chartWidth;
-  const getY = (val) => paddingTop + chartHeight - ((val - minDensity) / (maxDensity - minDensity)) * chartHeight;
+  const getX = (index) => {
+    if (points.length <= 1) return paddingLeft + chartWidth / 2;
+    return paddingLeft + (index / (points.length - 1)) * chartWidth;
+  };
 
-  // Generate smooth cubic bezier SVG path string
-  const createSmoothPath = (pts) => {
+  const getY = (val) => {
+    const clamped = Math.max(minDensity, Math.min(val || 0, maxDensity));
+    return paddingTop + chartHeight - ((clamped - minDensity) / (maxDensity - minDensity)) * chartHeight;
+  };
+
+  const getRiskY = (val) => {
+    const clamped = Math.max(0, Math.min(val || 0, 100));
+    return paddingTop + chartHeight - (clamped / 100) * chartHeight;
+  };
+
+  // Generate smooth cubic bezier SVG path string for density
+  const createSmoothPath = (pts, valExtractor) => {
     if (pts.length === 0) return "";
-    let path = `M ${getX(0)} ${getY(pts[0].density)}`;
+    if (pts.length === 1) return `M ${getX(0)} ${valExtractor(pts[0])} L ${getX(0) + 1} ${valExtractor(pts[0])}`;
 
+    let path = `M ${getX(0)} ${valExtractor(pts[0])}`;
     for (let i = 0; i < pts.length - 1; i++) {
       const x0 = getX(i);
-      const y0 = getY(pts[i].density);
+      const y0 = valExtractor(pts[i]);
       const x1 = getX(i + 1);
-      const y1 = getY(pts[i + 1].density);
+      const y1 = valExtractor(pts[i + 1]);
 
       const cpX1 = x0 + (x1 - x0) / 2;
       const cpY1 = y0;
@@ -48,26 +61,44 @@ export default function DensityTrendChart({ data = defaultData }) {
     return path;
   };
 
-  const linePath = createSmoothPath(points);
-  const areaPath = `${linePath} L ${getX(points.length - 1)} ${getY(0)} L ${getX(0)} ${getY(0)} Z`;
+  const densityPath = createSmoothPath(points, (p) => getY(p.density));
+  const riskPath = createSmoothPath(points, (p) => getRiskY(p.riskScore));
 
-  // Y-axis ticks
-  const yTicks = [0.0, 0.3, 0.6, 0.9, 1.2, 1.5];
+  const lastX = points.length > 0 ? getX(points.length - 1) : paddingLeft;
+  const firstX = getX(0);
+  const areaPath = points.length > 0
+    ? `${densityPath} L ${lastX} ${getY(0)} L ${firstX} ${getY(0)} Z`
+    : "";
+
+  // Y-axis ticks for density (left)
+  const yTicks = [0.0, maxDensity * 0.25, maxDensity * 0.5, maxDensity * 0.75, maxDensity];
   const thresholdY = getY(threshold);
 
-  // Critical surge incident point
-  const surgePointIndex = points.findIndex((p) => p.isSurge);
-  const surgePoint = surgePointIndex !== -1 ? points[surgePointIndex] : null;
+  // Peak / surge point
+  let surgePointIndex = -1;
+  if (points.length > 0) {
+    // Find point with highest density or weapon threat
+    let maxD = -1;
+    points.forEach((p, idx) => {
+      if ((p.density || 0) > maxD) {
+        maxD = p.density || 0;
+        surgePointIndex = idx;
+      }
+    });
+  }
+  const surgePoint = surgePointIndex !== -1 && points[surgePointIndex]?.density > 0 ? points[surgePointIndex] : null;
   const surgeX = surgePoint ? getX(surgePointIndex) : 0;
   const surgeY = surgePoint ? getY(surgePoint.density) : 0;
 
-  // AM peak point
-  const amPeakIndex = points.findIndex((p) => p.isAmPeak);
-  const amPeakX = amPeakIndex !== -1 ? getX(amPeakIndex) : 0;
-  const amPeakY = amPeakIndex !== -1 ? getY(points[amPeakIndex].density) : 0;
-
-  // X-axis display labels (filter main time steps)
-  const xTickIndices = [0, 2, 4, 6, 9, 11, 13, 15]; // 06:00, 08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00
+  // X-axis display tick indices (spread up to 8 labels across points)
+  const xTickIndices = [];
+  if (points.length > 0) {
+    const numTicks = Math.min(points.length, 7);
+    const step = points.length <= 1 ? 1 : (points.length - 1) / (numTicks - 1);
+    for (let i = 0; i < numTicks; i++) {
+      xTickIndices.push(Math.round(i * step));
+    }
+  }
 
   return (
     <div style={{
@@ -102,7 +133,7 @@ export default function DensityTrendChart({ data = defaultData }) {
             }}>
               Crowd Density Trajectory &amp; Commute Surges
             </h2>
-            {data.dateLabel && (
+            {data?.dateLabel && (
               <span style={{
                 fontFamily: "var(--vx-sans)",
                 fontSize: 11,
@@ -136,6 +167,7 @@ export default function DensityTrendChart({ data = defaultData }) {
           fontSize: 11,
           color: "#475569",
           fontWeight: 600,
+          flexWrap: "wrap",
         }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{
@@ -151,292 +183,261 @@ export default function DensityTrendChart({ data = defaultData }) {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{
               width: 14,
+              height: 2,
+              backgroundColor: "#ea580c",
+              display: "inline-block",
+              borderRadius: 2,
+            }} />
+            <span style={{ color: "#c2410c" }}>Risk Score (/100)</span>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{
+              width: 14,
               height: 0,
               borderTop: "2px dashed #dc2626",
               display: "inline-block",
             }} />
-            <span style={{ color: "#dc2626" }}>Safety Threshold (1.0)</span>
+            <span style={{ color: "#dc2626" }}>Safety Threshold ({threshold})</span>
           </div>
         </div>
       </div>
 
       {/* ── Chart Container ── */}
-      <div style={{ position: "relative", width: "100%", overflowX: "auto" }}>
-        <svg
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          style={{ width: "100%", height: "auto", display: "block" }}
-        >
-          <defs>
-            {/* Area Gradient */}
-            <linearGradient id="densityAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2d5a41" stopOpacity="0.22" />
-              <stop offset="60%" stopColor="#2d5a41" stopOpacity="0.08" />
-              <stop offset="100%" stopColor="#2d5a41" stopOpacity="0.00" />
-            </linearGradient>
-
-            {/* Drop Shadow for Callout Card */}
-            <filter id="shadowCallout" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="4" stdDeviation="6" floodColor="#dc2626" floodOpacity="0.12" />
-            </filter>
-          </defs>
-
-          {/* Background Grid Lines & Y-axis labels */}
-          {yTicks.map((tick) => {
-            const y = getY(tick);
-            return (
-              <g key={tick}>
-                <line
-                  x1={paddingLeft}
-                  y1={y}
-                  x2={svgWidth - paddingRight}
-                  y2={y}
-                  stroke="#f1f5f9"
-                  strokeWidth="1"
-                />
-                <text
-                  x={paddingLeft - 10}
-                  y={y + 4}
-                  textAlign="end"
-                  textAnchor="end"
-                  fill="#94a3b8"
-                  fontSize="10"
-                  fontFamily="var(--vx-mono)"
-                >
-                  {tick.toFixed(1)}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Safety Threshold Dashed Line (y=1.0) */}
-          <line
-            x1={paddingLeft}
-            y1={thresholdY}
-            x2={svgWidth - paddingRight}
-            y2={thresholdY}
-            stroke="#dc2626"
-            strokeWidth="1.5"
-            strokeDasharray="4 4"
-          />
-
-          {/* Area Fill under curve */}
-          <path d={areaPath} fill="url(#densityAreaGrad)" />
-
-          {/* Main Density Curve */}
-          <path
-            d={linePath}
-            fill="none"
-            stroke="#1e3a29"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* AM PEAK Marker */}
-          {amPeakIndex !== -1 && (
-            <g transform={`translate(${amPeakX - 25}, ${amPeakY - 20})`}>
-              <rect
-                x="0"
-                y="0"
-                width="50"
-                height="16"
-                rx="4"
-                fill="#f8fafc"
-                stroke="#cbd5e1"
-                strokeWidth="1"
-              />
-              <text
-                x="25"
-                y="11"
-                textAnchor="middle"
-                fontSize="9"
-                fontWeight="700"
-                fill="#475569"
-                fontFamily="var(--vx-sans)"
-              >
-                AM PEAK
-              </text>
-            </g>
-          )}
-
-          {/* Critical Surge Vertical Dashed Line & Peak Dot */}
-          {surgePoint && (
-            <g>
-              {/* Vertical line down to axis */}
-              <line
-                x1={surgeX}
-                y1={surgeY}
-                x2={surgeX}
-                y2={getY(0)}
-                stroke="#dc2626"
-                strokeWidth="1.5"
-                strokeDasharray="3 3"
-              />
-              {/* Peak Circle Dot */}
-              <circle
-                cx={surgeX}
-                cy={surgeY}
-                r="5"
-                fill="#dc2626"
-                stroke="#ffffff"
-                strokeWidth="2"
-              />
-            </g>
-          )}
-
-          {/* X-axis Ticks & Time Labels */}
-          {xTickIndices.map((idx) => {
-            if (!points[idx]) return null;
-            const x = getX(idx);
-            return (
-              <text
-                key={idx}
-                x={x}
-                y={svgHeight - 12}
-                textAnchor="middle"
-                fill="#64748b"
-                fontSize="10"
-                fontFamily="var(--vx-mono)"
-              >
-                {points[idx].time}
-              </text>
-            );
-          })}
-
-          {/* Interactive Hover Data Points */}
-          {points.map((pt, i) => {
-            const cx = getX(i);
-            const cy = getY(pt.density);
-            return (
-              <circle
-                key={i}
-                cx={cx}
-                cy={cy}
-                r="6"
-                fill="transparent"
-                style={{ cursor: "pointer" }}
-                onMouseEnter={() => setHoveredPoint({ ...pt, x: cx, y: cy })}
-                onMouseLeave={() => setHoveredPoint(null)}
-              />
-            );
-          })}
-        </svg>
-
-        {/* ── Overlay Incident Callout Box (Positioned floating over the 17:45 Peak) ── */}
-        {surgePoint && (
+      <div style={{ position: "relative", width: "100%", minHeight: 260 }}>
+        {points.length === 0 ? (
           <div style={{
-            position: "absolute",
-            top: "22%",
-            left: "54%",
-            transform: "translate(-50%, -100%)",
-            backgroundColor: "#ffffff",
-            border: "1px solid #fca5a5",
-            borderRadius: 10,
-            padding: "10px 14px",
-            boxShadow: "0 6px 16px rgba(220, 38, 38, 0.12)",
-            minWidth: 230,
-            zIndex: 10,
-            pointerEvents: "auto",
+            height: 260,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+            color: "#64748b",
+            fontFamily: "var(--vx-sans)",
+            backgroundColor: "#f8fafc",
+            borderRadius: 12,
+            border: "1px dashed #cbd5e1",
+            margin: "10px 0",
           }}>
-            {/* Header Badge & Time */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-              <span style={{
-                fontFamily: "var(--vx-mono)",
-                fontSize: 9,
-                fontWeight: 800,
-                color: "#dc2626",
-                backgroundColor: "#fef2f2",
-                border: "1px solid #fecaca",
-                padding: "1px 6px",
-                borderRadius: 4,
-                letterSpacing: "0.03em",
-              }}>
-                {surgePoint.incident.title}
-              </span>
-              <span style={{
-                fontFamily: "var(--vx-mono)",
-                fontSize: 10,
-                color: "#64748b",
-                fontWeight: 600,
-              }}>
-                {surgePoint.incident.time}
-              </span>
-            </div>
-
-            {/* Incident Title */}
-            <div style={{
-              fontFamily: "var(--vx-sans)",
-              fontSize: 13,
-              fontWeight: 800,
-              color: "#0f172a",
-              marginBottom: 3,
-            }}>
-              Incident {surgePoint.incident.id}
-            </div>
-
-            {/* Description */}
-            <div style={{
-              fontFamily: "var(--vx-sans)",
-              fontSize: 11,
-              color: "#475569",
-              lineHeight: 1.3,
-              marginBottom: 8,
-            }}>
-              {surgePoint.incident.description}
-            </div>
-
-            {/* Action Footer */}
-            <div style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              fontSize: 10,
-              fontFamily: "var(--vx-sans)",
-              fontWeight: 700,
-              color: "#0f172a",
-              borderTop: "1px solid #f1f5f9",
-              paddingTop: 6,
-            }}>
-              <span>{surgePoint.incident.actionText}</span>
-              <a
-                href="#audit"
-                onClick={(e) => e.preventDefault()}
-                style={{
-                  color: "#1e293b",
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-              >
-                {surgePoint.incident.actionLinkText}
-              </a>
+            <Activity size={30} color="#94a3b8" />
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#334155" }}>
+                No Telemetry Recorded for Selected Range
+              </div>
+              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, maxWidth: 360 }}>
+                Continuous spatial density and risk telemetry are automatically recorded while live camera monitoring is active.
+              </div>
             </div>
           </div>
-        )}
+        ) : (
+          <div style={{ position: "relative", width: "100%", overflowX: "auto" }}>
+            <svg
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              style={{ width: "100%", height: "auto", display: "block" }}
+            >
+              <defs>
+                {/* Density Area Gradient */}
+                <linearGradient id="densityAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#2d5a41" stopOpacity="0.22" />
+                  <stop offset="60%" stopColor="#2d5a41" stopOpacity="0.08" />
+                  <stop offset="100%" stopColor="#2d5a41" stopOpacity="0.00" />
+                </linearGradient>
+              </defs>
 
-        {/* Hover Tooltip if user hovers on other points */}
-        {hoveredPoint && !hoveredPoint.isSurge && (
-          <div style={{
-            position: "absolute",
-            left: `${(hoveredPoint.x / svgWidth) * 100}%`,
-            top: `${(hoveredPoint.y / svgHeight) * 100}%`,
-            transform: "translate(-50%, -120%)",
-            backgroundColor: "#0f172a",
-            color: "#ffffff",
-            padding: "4px 8px",
-            borderRadius: 6,
-            fontSize: 11,
-            fontFamily: "var(--vx-mono)",
-            pointerEvents: "none",
-            boxShadow: "0 4px 6px rgba(0,0,0,0.15)",
-            zIndex: 20,
-            whiteSpace: "nowrap",
-          }}>
-            {hoveredPoint.time}: {hoveredPoint.density} pers/m²
+              {/* Background Grid Lines & Y-axis labels */}
+              {yTicks.map((tick, idx) => {
+                const y = getY(tick);
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={paddingLeft}
+                      y1={y}
+                      x2={svgWidth - paddingRight}
+                      y2={y}
+                      stroke="#f1f5f9"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={paddingLeft - 8}
+                      y={y + 4}
+                      textAnchor="end"
+                      fill="#94a3b8"
+                      fontSize="10"
+                      fontFamily="var(--vx-mono)"
+                    >
+                      {tick.toFixed(2)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Right Y-axis labels for Risk Score (0, 50, 100) */}
+              {[0, 50, 100].map((riskVal) => {
+                const y = getRiskY(riskVal);
+                return (
+                  <text
+                    key={`risk-${riskVal}`}
+                    x={svgWidth - paddingRight + 8}
+                    y={y + 4}
+                    textAnchor="start"
+                    fill="#ea580c"
+                    fontSize="9"
+                    fontFamily="var(--vx-mono)"
+                  >
+                    {riskVal}
+                  </text>
+                );
+              })}
+
+              {/* Safety Threshold Dashed Line */}
+              <line
+                x1={paddingLeft}
+                y1={thresholdY}
+                x2={svgWidth - paddingRight}
+                y2={thresholdY}
+                stroke="#dc2626"
+                strokeWidth="1.5"
+                strokeDasharray="4 4"
+              />
+
+              {/* Area Fill under curve */}
+              {areaPath && <path d={areaPath} fill="url(#densityAreaGrad)" />}
+
+              {/* Risk Score Curve */}
+              {riskPath && (
+                <path
+                  d={riskPath}
+                  fill="none"
+                  stroke="#ea580c"
+                  strokeWidth="1.8"
+                  strokeDasharray="3 2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity="0.85"
+                />
+              )}
+
+              {/* Main Density Curve */}
+              {densityPath && (
+                <path
+                  d={densityPath}
+                  fill="none"
+                  stroke="#1e3a29"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* Peak Surge Marker & Vertical line */}
+              {surgePoint && (
+                <g>
+                  <line
+                    x1={surgeX}
+                    y1={surgeY}
+                    x2={surgeX}
+                    y2={getY(0)}
+                    stroke="#dc2626"
+                    strokeWidth="1.5"
+                    strokeDasharray="3 3"
+                  />
+                  <circle
+                    cx={surgeX}
+                    cy={surgeY}
+                    r="4.5"
+                    fill="#dc2626"
+                    stroke="#ffffff"
+                    strokeWidth="2"
+                  />
+                </g>
+              )}
+
+              {/* X-axis Ticks & Time Labels */}
+              {xTickIndices.map((idx) => {
+                if (!points[idx]) return null;
+                const x = getX(idx);
+                return (
+                  <text
+                    key={idx}
+                    x={x}
+                    y={svgHeight - 12}
+                    textAnchor="middle"
+                    fill="#64748b"
+                    fontSize="10"
+                    fontFamily="var(--vx-mono)"
+                  >
+                    {points[idx].time}
+                  </text>
+                );
+              })}
+
+              {/* Interactive Hover Data Points */}
+              {points.map((pt, i) => {
+                const cx = getX(i);
+                const cy = getY(pt.density);
+                return (
+                  <circle
+                    key={i}
+                    cx={cx}
+                    cy={cy}
+                    r="7"
+                    fill="transparent"
+                    style={{ cursor: "pointer" }}
+                    onMouseEnter={() => setHoveredPoint({ ...pt, x: cx, y: cy })}
+                    onMouseLeave={() => setHoveredPoint(null)}
+                  />
+                );
+              })}
+            </svg>
+
+            {/* Hover Tooltip */}
+            {hoveredPoint && (
+              <div style={{
+                position: "absolute",
+                left: `${(hoveredPoint.x / svgWidth) * 100}%`,
+                top: `${(hoveredPoint.y / svgHeight) * 100}%`,
+                transform: "translate(-50%, -125%)",
+                backgroundColor: "#0f172a",
+                color: "#ffffff",
+                padding: "8px 12px",
+                borderRadius: 8,
+                fontSize: 11,
+                fontFamily: "var(--vx-sans)",
+                pointerEvents: "none",
+                boxShadow: "0 6px 14px rgba(0,0,0,0.2)",
+                zIndex: 20,
+                whiteSpace: "nowrap",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}>
+                <div style={{ fontFamily: "var(--vx-mono)", fontWeight: 700, color: "#94a3b8" }}>
+                  {hoveredPoint.time}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: "#86efac", fontWeight: 700 }}>
+                    Density: {hoveredPoint.density} pers/m²
+                  </span>
+                  <span style={{ color: "#fdba74" }}>
+                    Risk: {hoveredPoint.riskScore}/100
+                  </span>
+                </div>
+                <div style={{ color: "#cbd5e1", fontSize: 10 }}>
+                  Persons: {hoveredPoint.count} · Cam: {hoveredPoint.cameraStatus || 'connected'}
+                </div>
+                {hoveredPoint.weaponDetected && (
+                  <div style={{ color: "#f87171", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+                    <AlertTriangle size={12} /> WEAPON DETECTED
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* ── Summary Statistics Line (AnalyticsSummary integration) ── */}
+      {/* ── Summary Statistics Footer ── */}
       <div style={{
         display: "flex",
         alignItems: "center",
@@ -452,16 +453,19 @@ export default function DensityTrendChart({ data = defaultData }) {
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <span>
-            Standard deviation: <strong style={{ color: "#1e293b" }}>{data.summaryStats?.stdDev || "±0.18 pers/m²"}</strong>
+            Standard deviation: <strong style={{ color: "#1e293b" }}>{summaryStats.stdDev || "±0.00 pers/m²"}</strong>
           </span>
           <span>
-            Morning Peak Max: <strong style={{ color: "#1e293b" }}>{data.summaryStats?.morningPeakMax || "1.14 pers/m² (08:20)"}</strong>
+            Peak Max: <strong style={{ color: "#1e293b" }}>{summaryStats.peakMax || "0.00 pers/m²"}</strong>
+          </span>
+          <span>
+            Avg: <strong style={{ color: "#1e293b" }}>{summaryStats.avgDensity || "0.00 pers/m²"}</strong>
           </span>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "#64748b", fontFamily: "var(--vx-mono)" }}>
           <Clock size={12} color="#94a3b8" />
-          <span>{data.summaryStats?.aggregation || "5-minute rolling average aggregation"}</span>
+          <span>{summaryStats.aggregation || "Real-time spatial telemetry aggregation"}</span>
         </div>
       </div>
     </div>
