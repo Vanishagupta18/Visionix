@@ -1,4 +1,4 @@
-import os
+﻿import os
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "timeout;5000000"
 os.environ["OPENCV_LOG_LEVEL"] = "ERROR"
 os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "-8"
@@ -16,7 +16,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 
-# .env se CAMERA_URL (ai-service/.env) aur MongoDB connection (weapon-detection/.env) load karo
+# .env se CAMERA_URL (ai-service/.env) aur MongoDB connection (weapon-detection/.env)
 load_dotenv(BASE_DIR.parent / ".env")
 load_dotenv(BASE_DIR / ".env")
 mongo_uri = os.getenv("MONGO_URI")

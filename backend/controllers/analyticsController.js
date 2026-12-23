@@ -3,9 +3,7 @@ const Reading = require('../models/Reading');
 const Alert = require('../models/Alert');
 const Zone = require('../models/Zone');
 
-/**
- * Format timestamp into display label based on date range
- */
+
 function formatTimeLabel(dateStr, range) {
   const d = new Date(dateStr);
   const hours = String(d.getHours()).padStart(2, '0');
@@ -21,10 +19,7 @@ function formatTimeLabel(dateStr, range) {
   return `${month} ${day} ${timeStr}`;
 }
 
-/**
- * GET /api/analytics
- * Returns comprehensive, real analytics aggregated from MongoDB Reading and Alert collections.
- */
+
 exports.getAnalytics = async (req, res, next) => {
   try {
     const { range = '7d', startDate, endDate, zone } = req.query;

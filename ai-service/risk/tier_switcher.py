@@ -11,9 +11,9 @@ Changes vs v2:
 
 import time
 
-# ---------------------------------------------------------------------------
+
 # CONFIG - tune on your own footage
-# ---------------------------------------------------------------------------
+
 try:
     from risk_engine import CSRNET_SWITCH_COUNT        # run as script from risk/ folder
 except ImportError:

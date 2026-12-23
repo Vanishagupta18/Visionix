@@ -6,11 +6,10 @@ import glob
 import yaml
 import torch
 
-# ------------------------------------------------------------------
-# EDIT THESE after you change your classes on Roboflow
-# ------------------------------------------------------------------
-NEW_DATASET_VERSION = 6          # <-- the NEW Roboflow version number (not 5)
-RUN_NAME = "local_train_run5"    # <-- new name so old results are not mixed up
+
+
+NEW_DATASET_VERSION = 6       
+RUN_NAME = "local_train_run5"   
 EPOCHS = 50
 IMGSZ = 416
 BATCH = 8

@@ -1,28 +1,3 @@
-"""
-Visonix - Video-file test harness for Tier 1 / Tier 2 switching.
-
-Use this to validate the YOLO -> CSRNet switching logic on pre-recorded
-footage (a sparse clip, a dense clip, or ideally one clip that goes from
-sparse to dense) - no live crowd or awkward tablet-pointing needed.
-
-Produces three things so you can properly verify the switching behaviour:
-  1. An annotated output video with source/count/status/mode burned into
-     each frame, plus a red "MODE SWITCHED" flag on the exact frame it flips.
-  2. A console log, one line per processed frame, with a "<<< SWITCH" marker
-     whenever the mode changes - so you can watch it happen without staring
-     at the whole video.
-  3. A CSV log (switching_log.csv) you can open in Excel/Sheets to review or
-     graph count-over-time, and see the exact timestamp of every switch -
-     good evidence to include in your report.
-
-v3 display fix: CSRNet's count is only SHOWN when the switcher is actually in
-CSRNET mode. Periodic checks in YOLO mode still run CSRNet, but that number is
-only a signal for the switcher (logged as csrnet_check), not the displayed count.
-
-Run from the ai-service folder:
-    (venv) PS D:\\visonix\\ai-service> python risk\\crowd_monitor_video.py
-"""
-
 import csv
 import os
 import sys

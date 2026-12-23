@@ -43,8 +43,7 @@ sys.path.append(SCRIPT_DIR)
 if "YOLO_CONFIG_DIR" not in os.environ:
     os.environ["YOLO_CONFIG_DIR"] = os.path.join(SCRIPT_DIR, "Ultralytics")
 
-# Optional: if python-dotenv is installed, ai-service/.env is loaded
-# automatically (pip install python-dotenv). Not required.
+
 try:
     from dotenv import load_dotenv
     load_dotenv(os.path.join(SCRIPT_DIR, ".env"))
@@ -57,10 +56,10 @@ from risk.risk_engine import compute_risk  # noqa: E402
 import weapon_detector  # noqa: E402
 from recording_manager import IncidentRecordingManager  # noqa: E402
 
-# ---------------------------------------------------------------------------
+
 # CONFIG (environment variables, safe local defaults)
-# ---------------------------------------------------------------------------
-CAMERA_SOURCE = os.environ.get("CAMERA_URL", "0")   # IP Webcam URL, or "0" for laptop webcam
+
+CAMERA_SOURCE = os.environ.get("CAMERA_URL", "0")   
 ZONE_NAME = os.environ.get("ZONE_NAME", "Default Zone")
 ZONE_AREA_SQM = float(os.environ.get("ZONE_AREA_SQM", "60.0"))
 
@@ -85,14 +84,12 @@ PROCESS_EVERY_N_SEC = float(os.environ.get("PROCESS_EVERY_N_SEC", "0.3"))
 JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "70"))
 RECONNECT_DELAY_SEC = 2.0
 
-# Backend Reading/Zone schemas only accept these three status values, so the
-# risk label (4 levels) is mapped down to them for the pushed `status` field.
-# The full riskLabel is still sent separately.
+#RISK LEVEL 
 RISK_TO_STATUS = {"Safe": "Safe", "Warning": "Crowded", "High Risk": "Dangerous", "Critical": "Dangerous"}
 
-# ---------------------------------------------------------------------------
+
 # Model loading (once, at startup)
-# ---------------------------------------------------------------------------
+
 print("[Visionix AI] Loading YOLO...")
 yolo_model = YOLO(YOLO_WEIGHTS)
 print(f"[Visionix AI] Loaded YOLO classes: {yolo_model.names}")
@@ -120,9 +117,9 @@ except Exception as e:
 
 weapon_detector.try_load(WEAPON_WEIGHTS)  # stays disabled if the file isn't there
 
-# ---------------------------------------------------------------------------
+
 # App + shared state
-# ---------------------------------------------------------------------------
+
 app = FastAPI(title="Visionix Live AI Service")
 app.add_middleware(
     CORSMiddleware,
@@ -180,9 +177,9 @@ def _open_capture(source):
     return cap
 
 
-# ---------------------------------------------------------------------------
+
 # Capture thread: only keeps _latest_frame fresh. Never queues, never infers.
-# ---------------------------------------------------------------------------
+
 def _capture_loop(source):
     global _latest_frame, _camera_connected
 
@@ -215,9 +212,8 @@ def _capture_loop(source):
         _camera_connected = False
 
 
-# ---------------------------------------------------------------------------
 # Inference loop
-# ---------------------------------------------------------------------------
+
 def _run_csrnet(frame_bgr):
     pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
     w, h = pil_img.size
@@ -247,7 +243,7 @@ def _inference_loop():
         if frame is None or not connected:
             _switcher.__init__()   # mode wapas YOLO, counters zero
             with state_lock:
-                _latest_annotated_jpeg = None   # purana frame hatao
+                _latest_annotated_jpeg = None  
                 _latest_result = {
                     **_latest_result,
                     "cameraStatus": "disconnected",
@@ -439,11 +435,9 @@ async def _broadcast_ws(payload: dict):
     for ws in dead:
         _ws_clients.discard(ws)
 
-
-# ---------------------------------------------------------------------------
 # Push readings to Node on a fixed interval, decoupled from inference so a
 # slow or offline backend never affects the camera pipeline.
-# ---------------------------------------------------------------------------
+
 async def _push_to_backend_loop():
     while True:
         await asyncio.sleep(PUSH_INTERVAL_SEC)
@@ -494,9 +488,7 @@ async def _push_to_backend_loop():
             print(f"[Visionix AI] Failed to push reading to backend: {e}")
 
 
-# ---------------------------------------------------------------------------
 # Security Helpers (Service Auth & Safe Path Resolution)
-# ---------------------------------------------------------------------------
 def verify_service_auth(request: Request):
     """Validates internal service shared secret on sensitive AI endpoints."""
     if not INGEST_API_KEY:
@@ -533,10 +525,8 @@ def _resolve_safe_path(base_dir: str, filename: str) -> str:
         raise HTTPException(status_code=404, detail="File not found")
     return target_real
 
-
-# ---------------------------------------------------------------------------
 # Routes
-# ---------------------------------------------------------------------------
+
 @app.get("/")
 @app.get("/health")
 def health():
@@ -667,9 +657,9 @@ def on_shutdown():
     recording_manager.stop()
 
 
-# ---------------------------------------------------------------------------
+
 # Incident Recording & Replay Routes
-# ---------------------------------------------------------------------------
+
 @app.get("/recordings", dependencies=[Depends(verify_service_auth)])
 @app.get("/api/recordings", dependencies=[Depends(verify_service_auth)])
 def get_incident_recordings():

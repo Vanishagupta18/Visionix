@@ -94,9 +94,8 @@ class IncidentRecordingManager:
                 except Exception as e:
                     logger.error(f"Failed to initialize manifest: {e}")
 
-    # -------------------------------------------------------------------------
     # Lifecycle Control
-    # -------------------------------------------------------------------------
+    
     def start(self):
         """Starts background buffer worker and disk writer worker."""
         if self._is_running:
@@ -155,9 +154,8 @@ class IncidentRecordingManager:
         self._is_running = False
         logger.info("IncidentRecordingManager stopped.")
 
-    # -------------------------------------------------------------------------
     # Frame Ingestion (Non-blocking handoff from _capture_loop)
-    # -------------------------------------------------------------------------
+    
     def push_raw_frame(self, frame: np.ndarray, timestamp: Optional[float] = None):
         """
         Non-blocking handoff called directly from _capture_loop.
@@ -173,9 +171,9 @@ class IncidentRecordingManager:
             # Drop frame rather than blocking the real-time camera capture loop
             pass
 
-    # -------------------------------------------------------------------------
+    
     # Buffer Worker (Compresses JPEG, maintains 20s ring, collects post frames)
-    # -------------------------------------------------------------------------
+    
     def _buffer_worker(self):
         encode_params = [int(cv2.IMWRITE_JPEG_QUALITY), self.jpeg_quality]
 
@@ -236,9 +234,7 @@ class IncidentRecordingManager:
             )
             emergency_thread.start()
 
-    # -------------------------------------------------------------------------
     # Threat Trigger Logic (Weapon & Future Fight Detection)
-    # -------------------------------------------------------------------------
     def trigger_incident(
         self,
         threat_type: str,
@@ -323,9 +319,9 @@ class IncidentRecordingManager:
             "fight", camera_id=camera_id, details={"confidence": confidence, "extra": details}
         )
 
-    # -------------------------------------------------------------------------
+
     # Disk Writer Worker (Encodes MP4 video & updates manifest.json)
-    # -------------------------------------------------------------------------
+    
     def _writer_worker(self):
         while not self._stop_event.is_set():
             try:

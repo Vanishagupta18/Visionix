@@ -29,10 +29,10 @@ const io = new Server(server, {
   },
 });
 
-// Make io available inside controllers via req.app.get('io')
+
 app.set('io', io);
 
-// Configure CORS and cookies
+
 app.use(
   cors({
     origin: frontendUrl,
@@ -46,14 +46,14 @@ app.get('/', (req, res) => {
   res.json({ status: 'ok', service: 'Visonix Backend' });
 });
 
-// Authentication routes (login, logout, me)
+
 app.use('/api/auth', authRoutes);
 app.use('/api', authRoutes);
 
-// Ingestion route - pushed by ai-service/live_service.py (uses x-ingest-key)
+
 app.use('/api', ingestRoutes);
 
-// Private operational routes protected by JWT session authentication
+
 app.use('/api', authMiddleware, zoneRoutes);
 app.use('/api', authMiddleware, monitoringRoutes);
 app.use('/api', authMiddleware, alertRoutes);

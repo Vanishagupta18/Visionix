@@ -11,7 +11,6 @@ Endpoints:
 
 Run locally:
   uvicorn main:app --reload --port 8000
-
 Then open http://localhost:8000/docs for the interactive test UI.
 """
 
@@ -28,9 +27,8 @@ from PIL import Image
 
 from model import CSRNet
 
-# ---------------------------------------------------------------------------
+
 # App setup
-# ---------------------------------------------------------------------------
 
 app = FastAPI(title="Visonix AI Service", version="1.0.0")
 
@@ -43,9 +41,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------------------------------------------------------------------------
 # Config — thresholds tuned during Colab testing
-# ---------------------------------------------------------------------------
+
 
 WEIGHTS_PATH = os.path.join(os.path.dirname(__file__), "weights", "PartAmodel_best.pth.tar")
 MAX_DIMENSION = 1024          # resize cap that fixed the high-resolution overestimate bug
